@@ -570,6 +570,8 @@ async function rebootList(aps,btn,log,doneLabel){btn.disabled=true;log.innerHTML
   info.className='diag '+(okN===aps.length?'ok':'warn');
   info.innerHTML=(okN===aps.length?'✅ ':'⚠️ ')+'أمر الريستارت وصل لـ '+okN+' من '+aps.length+' أكسس، وهيعملوا ريستارت مع بعض في نفس اللحظة.';
   for(const o of res.filter(o=>o.r.error))add('bad','⛔ <b class="ltr">'+esc(o.a.ip)+'</b>: '+esc(arE(o.r.error)));
+  const okList=res.filter(o=>!o.r.error).map(o=>o.a.ip).sort((a,b)=>a.split('.').map(Number)[3]-b.split('.').map(Number)[3]);
+  if(okList.length)add('ok','✅ <b>الأجهزة اللي خدت الأمر ('+okList.length+'):</b><br>'+okList.map(ip=>'<span class="ltr">'+esc(ip)+'</span>').join(' ، '));
   const execAt=t0+W*1000,checkAt=execAt+60000,cd=add('info','');   // الفحص بعد 60 ثانية من الريستارت نفسه
   const bg=scheduleCheck(checkAt);
   const tick=()=>{if(!document.body.contains(cd))return;const now=Date.now();
