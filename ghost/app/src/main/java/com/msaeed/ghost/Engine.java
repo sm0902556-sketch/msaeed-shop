@@ -392,7 +392,7 @@ public class Engine {
         return saveFound(ranges, new ArrayList<>(merged));
     }
 
-    private List<String> saveFound(List<String> ranges, List<String> found) {
+    private List<String> saveFound(List<String> ranges, List<String> found) throws Exception {
         Collections.sort(found, Engine::ipCmp);
         Set<String> rs = new HashSet<>(ranges);
         List<String> all = new ArrayList<>();
