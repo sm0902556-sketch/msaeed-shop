@@ -441,10 +441,20 @@ const picked=id=>[...$(id).querySelectorAll('.chip.on')].map(c=>c.dataset.r);
 
 // progress polling while a request runs
 async function withProgress(boxId,btns,fn){
-  btns.forEach(b=>$(b).disabled=true);
+  btns.forEach(b=>$(b)&&($(b).disabled=true));
   const box=$(boxId);box.innerHTML='<div class="prog"><span class="spin"></span> <span id="pt">بجهّز...</span><div class="bar"><i id="pb"></i></div></div>';
   const t=setInterval(async()=>{try{const p=await api('progress');if(p.busy&&$('pt')){$('pt').textContent=`${p.text} — ${p.done} من ${p.total}`;$('pb').style.width=(p.total?p.done*100/p.total:0)+'%'}}catch(e){}},700);
-  try{return await fn()}finally{clearInterval(t);box.innerHTML='';btns.forEach(b=>$(b).disabled=false)}
+  try{
+    let r=await fn();
+    // لو فيه عملية تانية شغالة، الشريط فوق بيعرضها لحد ما تخلص، وبعدين ننفّذ اللي اتطلب لوحده
+    let n=0;
+    while(r&&r.error&&/شغالة دلوقتي/.test(r.error)&&n++<800){
+      await new Promise(res=>setTimeout(res,800));
+      let p;try{p=await api('progress')}catch(e){p=null}
+      if(!p||!p.busy)r=await fn();
+    }
+    return r;
+  }finally{clearInterval(t);box.innerHTML='';btns.forEach(b=>$(b)&&($(b).disabled=false))}
 }
 const sec=ms=>{ms=+ms||0;const s=Math.round(ms/1000);return s<60?s+' ثانية':Math.floor(s/60)+' دقيقة'};
 
