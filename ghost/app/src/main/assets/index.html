@@ -790,7 +790,7 @@ async function loadCfg(){
   $('c_user').value=CFG.user;$('c_port').value=CFG.port;$('c_ranges').value=CFG.ranges.join('\n');
   $('c_from').value=CFG.from;$('m_on').checked=!!CFG.mt_on;$('mBox').style.display=CFG.mt_on?'':'none';$('m_ip').value=CFG.mt_ip||'';$('m_port').value=CFG.mt_port||'';$('m_user').value=CFG.mt_user||'';$('mpwHint').textContent=j.has_mt_password?'(محفوظ — سيبه فاضي عشان يفضل زي ما هو)':'';$('m_clear').checked=false;$('c_to').value=CFG.to;if(!NATIVE){$('c_lport').value=CFG.listen_port;}
   const _pw=Array.isArray(CFG.passwords)?CFG.passwords:[];const _multi=!!CFG.multi;
-  $('c_multi').checked=_multi;pwMulti(_multi);pwRows(_pw.length?_pw:['']);
+  $('c_multi').checked=_multi;pwMulti(_multi);const _pwu=[...new Set(_pw.map(x=>String(x).trim()).filter(Boolean))];pwRows(_pwu.length?_pwu:['']);
   if(!NATIVE)$('urls').innerHTML='<div style="color:var(--mut)">تفتحه من الموبايل وهو على نفس الشبكة:</div>'+(j.urls||[]).map(u=>`<div class="ltr" style="color:var(--gold2);margin-top:4px">${esc(u)}</div>`).join('');
   chips('scanChips');chips('instChips');
 }
@@ -798,7 +798,7 @@ async function mtTest(){await saveCfg(true);$('mtRes').innerHTML='<div class="di
   const j=await api('mt_test');$('mtRes').innerHTML=j.error?`<div class="diag bad">${esc(j.error)}</div>`:`<div class="diag ok">✅ متصل بالمايكروتك ${esc(j.name||'')}</div>`}
 async function saveCfg(quiet){
   const _multi=$('c_multi').checked;
-  const _pws=_multi?[...document.querySelectorAll('#pwList .pwRow')].map(x=>x.value.trim()).filter(Boolean):[];
+  const _pws=_multi?[...new Set([...document.querySelectorAll('#pwList .pwRow')].map(x=>x.value.trim()).filter(Boolean))]:[];
   const j=await api('config',{config:{user:$('c_user').value,port:+$('c_port').value,multi:_multi,passwords:_pws,
     ranges:$('c_ranges').value.split(/[\s,]+/).map(s=>s.replace(/\.x$|\.$/,'')).filter(Boolean),from:+$('c_from').value,to:+$('c_to').value,mt_on:$('m_on').checked,mt_ip:$('m_ip').value,mt_port:+$('m_port').value||0,mt_user:$('m_user').value,mt_pass:$('m_pass').value,mt_clear:$('m_clear').checked,listen_port:NATIVE?0:+$('c_lport').value}});
   if(j.error)return toast(j.error);$('m_pass').value='';if(quiet!==true)toast('اتحفظ');loadCfg();
