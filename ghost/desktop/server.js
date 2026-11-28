@@ -133,7 +133,36 @@ async function discoverRanges() {
   const ranges = Object.keys(set).sort((a, b) => a.split('.').map(Number).reduce((s, n, i) => s || n - b.split('.').map(Number)[i], 0));
   return { ranges };
 }
+async function mtApIps(set) {
+  progress = { busy: true, text: 'بجيب الأكسسات من المايكروتك (Neighbors)', done: 0, total: 1 };
+  const r = await mtOpen(); const out = [];
+  try {
+    for (const x of await r.run('/ip/neighbor/print', '=.proplist=address,platform,identity,version')) {
+      const a = String(x.address || '').trim();
+      if (!reIp.test(a)) continue;
+      const tag = ((x.platform || '') + ' ' + (x.version || '') + ' ' + (x.identity || '')).toLowerCase();
+      if (/mikrotik|routeros/.test(tag) && !/openwrt|linux/.test(tag)) continue;
+      if (set.has(rangeOf(a))) out.push(a);
+    }
+  } finally { r.close(); progress.done = 1; }
+  return [...new Set(out)];
+}
+
 async function discover(ranges) {
+  // أسرع وأدق: لو المايكروتك شغّال، هات الأكسسات من Neighbors على طول
+  if (cfg.mt_on && cfg.mt_ip) {
+    try {
+      const set = new Set(ranges);
+      const mt = await mtApIps(set);
+      if (mt.length) {
+        const prev = cfg.aps.filter(ip => set.has(rangeOf(ip)));
+        const found = [...new Set([...mt, ...prev])].sort(ipSort);
+        cfg.aps = cfg.aps.filter(ip => !set.has(rangeOf(ip))).concat(found).sort(ipSort);
+        save();
+        return found;
+      }
+    } catch (e) { /* يرجع للطريقة العادية تحت */ }
+  }
   const ips = ipsOf(ranges);
   const port = +cfg.port || 22;
   progress = { busy: true, text: 'البحث الأول على الرينج', done: 0, total: ips.length };

@@ -341,7 +341,45 @@ public class Engine {
         return found;
     }
 
+    // أسرع وأدق: لو المايكروتك شغّال، هات الأكسسات من Neighbors بدل ما تلف على الرينج كله
+    private List<String> mtApIps(List<String> ranges) throws Exception {
+        progress("بجيب الأكسسات من المايكروتك (Neighbors)", 1);
+        Set<String> rs = new HashSet<>(ranges);
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        try (Ros r = mtOpen()) {
+            for (Map<String, String> x : r.run("/ip/neighbor/print", "=.proplist=address,platform,identity,version")) {
+                String a = x.getOrDefault("address", "").trim();
+                if (!IP.matcher(a).matches()) continue;
+                String tag = (x.getOrDefault("platform", "") + " " + x.getOrDefault("version", "") + " " + x.getOrDefault("identity", "")).toLowerCase();
+                if ((tag.contains("mikrotik") || tag.contains("routeros")) && !(tag.contains("openwrt") || tag.contains("linux"))) continue;
+                if (rs.contains(rangeOf(a))) out.add(a);
+            }
+        }
+        pDone.incrementAndGet();
+        return new ArrayList<>(out);
+    }
+
     private List<String> discover(List<String> ranges) throws Exception {
+        if (cfg.optBoolean("mt_on") && !cfg.optString("mt_ip", "").isEmpty()) {
+            try {
+                List<String> mt = mtApIps(ranges);
+                if (!mt.isEmpty()) {
+                    Set<String> rs = new HashSet<>(ranges);
+                    JSONArray old = cfg.optJSONArray("aps");
+                    java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(mt);
+                    for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
+                    List<String> found = new ArrayList<>(merged);
+                    Collections.sort(found, Engine::ipCmp);
+                    List<String> all = new ArrayList<>();
+                    for (int i = 0; old != null && i < old.length(); i++) if (!rs.contains(rangeOf(old.optString(i)))) all.add(old.optString(i));
+                    all.addAll(found);
+                    Collections.sort(all, Engine::ipCmp);
+                    cfg.put("aps", new JSONArray(all));
+                    save();
+                    return found;
+                }
+            } catch (Exception e) { /* يرجع للطريقة العادية تحت */ }
+        }
         final List<String> ips = ipsOf(ranges);
         final int port = cfg.optInt("port", 22);
         // البحث الأول: كل العناوين
