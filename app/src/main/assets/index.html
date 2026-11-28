@@ -14,7 +14,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Cairo","Segoe UI",Tahoma,system-ui,sans-serif;padding-bottom:80px;overflow-x:clip}
-header{background:var(--hbg);color:var(--pri3);border-bottom:4px solid var(--pri);padding:18px 16px 0;overflow:hidden}
+header{background:var(--hbg);color:var(--hink,var(--pri3));border-bottom:4px solid var(--hbd,var(--pri));padding:18px 16px 0;overflow:hidden}
 .hd{max-width:900px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:8px;align-items:end}
 header .tt{padding-bottom:16px;align-self:center}
 header .kicker{font-size:14px;opacity:.85;margin:0 0 4px}
@@ -134,14 +134,44 @@ footer{padding:14px 12px 10px;text-align:center}
 @media print{.inv,.inv *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}body{padding:0!important;background:#fff}header,nav,main,footer,.toast,.modal,#ptr,#auth,#updBar{display:none!important}#print{display:block}@page{size:A4;margin:8mm}}
 @media(prefers-reduced-motion:no-preference){.sheet{animation:up .2s ease-out}@keyframes up{from{transform:translateY(40px);opacity:.5}}}
 
-html[data-mode=light]{color-scheme:light}html[data-mode=dark]{color-scheme:dark}
-html[data-th=green]{--pri:#0f766e;--pri2:#134e4a;--acc:#f59e0b}
-html[data-th=purple]{--pri:#7c3aed;--pri2:#4c1d95;--acc:#ec4899}
-html[data-th=orange]{--pri:#c2410c;--pri2:#7c2d12;--acc:#0ea5e9}
-html[data-th=red]{--pri:#b91c1c;--pri2:#7f1d1d;--acc:#eab308}
-html[data-th=gold]{--pri:#a16207;--pri2:#422006;--acc:#0f766e}
-html[data-th=navy]{--pri:#334155;--pri2:#0f172a;--acc:#d4a017}
-.sw{display:flex;gap:10px;flex-wrap:wrap}.sw button{width:auto;min-width:96px;flex-direction:column;gap:4px;padding:8px;font-size:13px}.sw i{display:block;width:44px;height:22px;border-radius:99px}.sw button.on{outline:3px solid var(--pri);outline-offset:1px}
+html[data-mode=light]{color-scheme:light}
+html[data-c=gold]{--pri:#c99a2e;--pri2:#7a5a10;--acc:#e0b44a}
+html[data-c=blue]{--pri:#1d4ed8;--pri2:#1e3a8a;--acc:#f97352}
+html[data-c=green]{--pri:#16a34a;--pri2:#14532d;--acc:#eab308}
+html[data-c=purple]{--pri:#8b5cf6;--pri2:#5b21b6;--acc:#ec4899}
+html[data-c=red]{--pri:#dc2626;--pri2:#991b1b;--acc:#f59e0b}
+html[data-c=teal]{--pri:#14b8a6;--pri2:#115e59;--acc:#f59e0b}
+html[data-c]{--soft:color-mix(in srgb,var(--pri) 14%,var(--card))}
+/* glass */
+html[data-ui=glass]{--bg:light-dark(#f3f1f8,#120f17);--card:light-dark(#ffffffb8,#2a243380);--line:light-dark(color-mix(in srgb,var(--pri) 18%,#fff),color-mix(in srgb,var(--pri) 22%,#2a2433))}
+html[data-ui=glass] body{background:radial-gradient(900px 520px at 105% -5%,color-mix(in srgb,var(--pri) 32%,transparent),transparent 60%),radial-gradient(800px 520px at -10% 105%,color-mix(in srgb,var(--acc) 22%,transparent),transparent 60%),var(--bg);background-attachment:fixed}
+html[data-ui=glass] .card,html[data-ui=glass] .stat,html[data-ui=glass] .qa button,html[data-ui=glass] .sheet,html[data-ui=glass] .badge{background:var(--card);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:24px;box-shadow:0 8px 30px #0000001f}
+html[data-ui=glass] .sheet{background:light-dark(#fffffff0,#201b29f2)}
+html[data-ui=glass] header{background:transparent;border-bottom:0}
+html[data-ui=glass] nav{background:light-dark(#ffffffcc,#1a1622cc);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+html[data-ui=glass] input,html[data-ui=glass] select,html[data-ui=glass] textarea{border-radius:14px}
+html[data-ui=glass] .chips button,html[data-ui=glass] .card button:not(.p):not(.d):not(.wa){border:1px solid var(--line);background:transparent}
+html[data-ui=glass] .chips button.on,html[data-ui=glass] .opt.on{outline:3px solid var(--pri);outline-offset:-1px;background:transparent;color:var(--ink)}
+/* simple */
+html[data-ui=simple]{--bg:light-dark(#fff,#111318);--card:light-dark(#fff,#111318);--line:light-dark(#e6e8ec,#262a33)}
+html[data-ui=simple] .card,html[data-ui=simple] .stat,html[data-ui=simple] .qa button{box-shadow:none;border-radius:8px}
+html[data-ui=simple] header{background:var(--card);border-bottom:1px solid var(--line);color:var(--ink)}
+html[data-ui=simple] header .wrap,html[data-ui=simple] header .kicker{display:none}
+html[data-ui=simple] header h1{font-size:22px;color:var(--pri)}
+/* app: compact bar + tabs at bottom */
+html[data-ui=app] header{position:sticky;top:0;z-index:6;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--card);color:var(--ink)}
+html[data-ui=app] header .wrap,html[data-ui=app] header .kicker,html[data-ui=app] #todayLbl{display:none}
+html[data-ui=app] header h1{font-size:18px;color:var(--pri)}html[data-ui=app] header .tt{padding-bottom:0}
+html[data-ui=app] .card,html[data-ui=app] .stat{border-radius:18px;border:0;box-shadow:0 2px 10px #0000000f}
+html[data-ui=app] nav button.on{color:var(--pri)}
+@media(min-width:1000px){html[data-ui=app] body{padding-inline-start:0;padding-bottom:80px}
+ html[data-ui=app] nav{top:auto;bottom:0;inset-inline:0;width:auto;border-inline-end:0;border-top:1px solid var(--line);grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none;padding:0}
+ html[data-ui=app] nav .brand{display:none}html[data-ui=app] nav button{flex-direction:column;justify-content:center;gap:2px;font-size:13px;border-radius:0}}
+.opts{display:flex;flex-wrap:wrap;gap:10px}.opt{display:inline-flex!important;align-items:center;gap:10px;min-height:52px!important;padding:6px 20px!important;border-radius:99px!important;border:1px solid var(--line)!important;background:transparent!important;font-size:16px!important;color:var(--ink)!important}
+.opt.on{outline:3px solid var(--pri);outline-offset:-1px}.opt i{width:26px;height:26px;border-radius:50%;display:inline-block}
+
+html[data-mode=dark]{color-scheme:dark}
+.sw{display:flex;gap:10px;flex-wrap:wrap}.sw button{width:auto;min-width:96px;flex-direction:column;gap:4px;padding:8px;font-size:13px}.sw{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.sw button{min-width:0!important}.sw i{display:block;width:100%;height:34px;border-radius:10px}.sw button.on{outline:3px solid var(--pri);outline-offset:1px}
 .iline{border:1px solid var(--line);border-radius:12px;padding:8px;margin:8px 0;background:var(--bg)}.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
 .kv{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)}.kv:last-child{border:0}.kv b{white-space:nowrap}
 [hidden]{display:none!important}
@@ -554,12 +584,17 @@ function showInv(kind,id,pid){let html,name,phone,text;
  modal('🧾 '+name.replace(/-/g,' '),'<div class="row" style="margin-bottom:10px"><button type="button" class="wa sp" data-act="invWa">📄 PDF على واتساب</button><button type="button" class="sp" data-act="invPrint">🖨️ طباعة</button><button type="button" class="sp" data-act="invSave">⬇️ حفظ PDF</button></div>'+acts+
   '<div style="border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:60vh;background:#fff"><div style="width:794px;transform-origin:top right;zoom:'+Math.min(1,(Math.min(innerWidth,640)-40)/794).toFixed(3)+'">'+html+'</div></div>'+(phone?'':'<p class="mut">مفيش رقم موبايل للعميل — هيفتح لك تختار المحادثة.</p>'))}
 /* ===== themes ===== */
-const THEMES=[['blue','الأصلي','#1d4ed8','#f97352'],['green','أخضر','#0f766e','#f59e0b'],['purple','بنفسجي','#7c3aed','#ec4899'],['orange','برتقالي','#c2410c','#0ea5e9'],['red','أحمر','#b91c1c','#eab308'],['gold','دهبي','#a16207','#0f766e'],['navy','كحلي فخم','#334155','#d4a017']];
+const COLORS=[['gold','دهبي','#e0b44a'],['blue','أزرق','#4a9be0'],['green','أخضر','#4cc47a'],['purple','بنفسجي','#a87ee0'],['red','أحمر','#e05f5f'],['teal','فيروزي','#36c9c0']];
+const UIS=[['classic','🧱 كلاسيك'],['glass','💎 زجاجي'],['simple','📄 بسيط'],['app','📱 تطبيق (التابات تحت)']];
 function thGet(){try{return JSON.parse(localStorage.getItem('ekhwa_theme')||'{}')}catch(e){return{}}}
-function thApply(){const t=thGet(),h=document.documentElement;h.dataset.th=t.th||'blue';h.dataset.mode=t.mode||'auto';const b=$('#mdBtn');if(b)b.textContent=isDark()?'☀️':'🌙'}
-function isDark(){const m=document.documentElement.dataset.mode;return m==='dark'||(m!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)}
+function thName(){const t=thGet();return COLORS.some(x=>x[0]===t.c)?t.c:'blue'}
+function isDark(){const m=thGet().mode;return m==='dark'||(m!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)}
+function thApply(){const t=thGet(),h=document.documentElement;h.dataset.c=thName();h.dataset.ui=UIS.some(x=>x[0]===t.ui)?t.ui:'classic';h.dataset.mode=t.mode==='dark'||t.mode==='light'?t.mode:'auto';const b=$('#mdBtn');if(b)b.textContent=isDark()?'☀️':'🌙'}
 function thSet(k,v){const t=thGet();t[k]=v;try{localStorage.setItem('ekhwa_theme',JSON.stringify(t))}catch(e){}thApply();if(tab==='set')render()}
-function themeCard(){const t=thGet();return'<div class="card"><h2>🎨 شكل البرنامج</h2><label>الوضع</label><div class="chips">'+[['auto','تلقائي مع الموبايل'],['light','☀️ نهاري'],['dark','🌙 ليلي']].map(([k,l])=>'<button data-md="'+k+'" class="'+((t.mode||'auto')===k?'on':'')+'">'+l+'</button>').join('')+'</div><label>الألوان</label><div class="sw">'+THEMES.map(([k,l,c1,c2])=>'<button data-th="'+k+'" class="'+((t.th||'blue')===k?'on':'')+'"><i style="background:linear-gradient(90deg,'+c1+' 60%,'+c2+' 60%)"></i>'+l+'</button>').join('')+'</div><p class="mut">الشكل بيتحفظ على الجهاز ده بس — كل جهاز يختار اللي يعجبه.</p></div>'}
+function themeCard(){const t=thGet(),dk=isDark(),ui=document.documentElement.dataset.ui;
+ return'<div class="card"><h2>🎨 الشكل</h2><label>اللون</label><div class="opts">'+COLORS.map(([k,l,c])=>'<button type="button" class="opt'+(thName()===k?' on':'')+'" data-tc="'+k+'"><i style="background:'+c+'"></i>'+l+'</button>').join('')+'</div>'+
+ '<label style="margin-top:14px">الوضع</label><div class="opts"><button type="button" class="opt'+(dk?' on':'')+'" data-md="dark">🌙 داكن</button><button type="button" class="opt'+(!dk?' on':'')+'" data-md="light">☀️ فاتح</button></div>'+
+ '<label style="margin-top:14px">شكل الواجهة</label><div class="opts">'+UIS.map(([k,l])=>'<button type="button" class="opt'+(ui===k?' on':'')+'" data-tui="'+k+'">'+l+'</button>').join('')+'</div><p class="mut" style="margin-top:10px">الشكل بيتحفظ على الجهاز ده بس — كل جهاز يختار اللي يعجبه.</p></div>'}
 thApply();try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',thApply)}catch(e){}
 
 /* ===== permissions ===== */
@@ -781,7 +816,8 @@ function vAcc(){if(!can('acc'))return'<div class="empty">⛔ القسم ده ل�
 /* ===== extra click handling ===== */
 function extClick(b,ds){
  if(ds.md){thSet('mode',ds.md);return true}
- if(ds.th&&b.closest('.sw')){thSet('th',ds.th);return true}
+ if(ds.tc){thSet('c',ds.tc);return true}
+ if(ds.tui){thSet('ui',ds.tui);return true}
  if(b.id==='mdBtn'){thSet('mode',isDark()?'light':'dark');return true}
  if(ds.ivf){ivf=ds.ivf;q='';render();return true}
  if(ds.acf){acf=ds.acf;render();return true}
