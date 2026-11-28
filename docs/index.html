@@ -635,11 +635,13 @@ document.addEventListener('submit',e=>{if(e.target.id==='gmf'){e.preventDefault(
 window.addEventListener('popstate',()=>close());
 render();syncNative();
 const APK='https://github.com/sm0902556-sketch/msaeed-shop/releases/download/latest/MSaeedShop.apk';let lastChk=0;
-window.checkUpd=()=>{try{if(window.Android&&Android.checkUpdate&&Date.now()-lastChk>60000){lastChk=Date.now();Android.checkUpdate()}}catch(e){}};
-window.onUpdate=t=>{try{const v=JSON.parse(t),mine=Android.versionCode();let el=$('#updBar');if(!(v.code>mine)){if(el)el.remove();return}
- if(!el){el=document.createElement('div');el.id='updBar';el.className='card';el.style.cssText='margin:12px auto 0;max-width:876px;width:calc(100% - 24px);border:2px solid var(--ok);display:flex;gap:10px;align-items:center;flex-wrap:wrap';document.querySelector('main').before(el)}
- el.innerHTML='<div class="sp"><b>🎉 فيه تحديث جديد للبرنامج (إصدار '+esc(v.name)+')</b>'+(v.notes?'<div class="mut">'+esc(v.notes)+'</div>':'')+'</div><button class="p" id="updGo">تحديث دلوقتي</button>';
+window.checkUpd=()=>{try{if(window.Android&&Android.checkUpdate&&Date.now()-lastChk>5000){lastChk=Date.now();Android.checkUpdate()}}catch(e){}};
+window.onUpdate=t=>{try{const v=JSON.parse(t),mine=Android.versionCode();let el=$('#updBar');if(!(v.code>mine)){if(el)el.remove();document.body.style.overflow='';return}
+ if(!el){el=document.createElement('div');el.id='updBar';el.style.cssText='position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.92);display:flex;align-items:center;justify-content:center;padding:20px';document.body.appendChild(el)}
+ document.body.style.overflow='hidden';document.activeElement&&document.activeElement.blur&&document.activeElement.blur();
+ el.innerHTML='<div class="card" style="max-width:420px;width:100%;text-align:center;padding:24px"><div style="font-size:46px">🔄</div><h2 style="margin:6px 0">لازم تحدّث البرنامج الأول</h2><p class="mut">نزل إصدار جديد ('+esc(v.name)+'). البرنامج مش هيشتغل غير بعد التحديث، وبياناتك كلها محفوظة ومش هتتمسح.</p>'+(v.notes?'<div style="background:var(--bg,#f3f4f6);border-radius:10px;padding:10px;margin:10px 0;font-size:14px">الجديد: '+esc(v.notes)+'</div>':'')+'<button class="p" id="updGo" style="width:100%;justify-content:center;font-size:17px;padding:14px">تحديث دلوقتي</button><p class="mut" style="margin-top:10px;font-size:13px">بعد ما الملف يخلص تنزيل افتحه ودوس «تثبيت»</p></div>';
  $('#updGo').onclick=()=>{openWA(APK);toast('افتح الملف بعد ما يخلص تنزيل ودوس تثبيت')}}catch(e){}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastChk=0;window.checkUpd()}});
 window.checkUpd();
 function hardRefresh(){const p=$('#ptr');p.style.top='16px';p.classList.add('spin');toast('جاري التحديث...');try{lastChk=0;window.checkUpd()}catch(e){}
  try{if(typeof cloudSave==='function')cloudSave()}catch(e){}
