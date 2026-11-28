@@ -148,35 +148,33 @@ async function mtApIps(set) {
   return [...new Set(out)];
 }
 
-async function discover(ranges) {
-  // أسرع وأدق: لو المايكروتك شغّال، هات الأكسسات من Neighbors على طول
-  if (cfg.mt_on && cfg.mt_ip) {
-    try {
-      const set = new Set(ranges);
-      const mt = await mtApIps(set);
-      if (mt.length) {
-        const prev = cfg.aps.filter(ip => set.has(rangeOf(ip)));
-        const found = [...new Set([...mt, ...prev])].sort(ipSort);
-        cfg.aps = cfg.aps.filter(ip => !set.has(rangeOf(ip))).concat(found).sort(ipSort);
-        save();
-        return found;
-      }
-    } catch (e) { /* يرجع للطريقة العادية تحت */ }
+async function discover(ranges, deep) {
+  const set = new Set(ranges);
+  // الأكسسات من Neighbors (سريعة) — بتتضاف دايماً
+  let mt = [];
+  if (cfg.mt_on && cfg.mt_ip) { try { mt = await mtApIps(set); } catch (e) { mt = []; } }
+  // بحث سريع: Neighbors + الأكسسات اللي اتفكرت قبل كده، من غير ما يلف على الرينج
+  if (!deep && mt.length) {
+    const prev = cfg.aps.filter(ip => set.has(rangeOf(ip)));
+    const found = [...new Set([...mt, ...prev])].sort(ipSort);
+    cfg.aps = cfg.aps.filter(ip => !set.has(rangeOf(ip))).concat(found).sort(ipSort);
+    save();
+    return found;
   }
+  // فحص عميق (أو المايكروتك مقفول): يلف على كل الرينج ويضيف اللي من Neighbors كمان
   const ips = ipsOf(ranges);
   const port = +cfg.port || 22;
-  progress = { busy: true, text: 'البحث الأول على الرينج', done: 0, total: ips.length };
+  progress = { busy: true, text: 'بيلف على كل الرينج', done: 0, total: ips.length };
   const r1 = await pool(ips, 120, ip => probe(ip, port, 1200));
-  const found = ips.filter((_, i) => r1[i]);
+  const sweep = ips.filter((_, i) => r1[i]);
   const rest = ips.filter((_, i) => !r1[i]);
   if (rest.length) {
-    progress = { busy: true, text: `البحث التاني (لقيت ${found.length} لحد دلوقتي)`, done: 0, total: rest.length };
+    progress = { busy: true, text: `البحث التاني (لقيت ${sweep.length} لحد دلوقتي)`, done: 0, total: rest.length };
     const r2 = await pool(rest, 120, ip => probe(ip, port, 2500));
-    found.push(...rest.filter((_, i) => r2[i]));
+    sweep.push(...rest.filter((_, i) => r2[i]));
   }
-  found.sort(ipSort);
-  // حدّث الكاش: شيل القديم من الرينجات دي وحط الجديد
-  const set = new Set(ranges);
+  const prev = cfg.aps.filter(ip => set.has(rangeOf(ip)));
+  const found = [...new Set([...sweep, ...mt, ...prev])].sort(ipSort);
   cfg.aps = cfg.aps.filter(ip => !set.has(rangeOf(ip))).concat(found).sort(ipSort);
   save();
   return found;
@@ -246,7 +244,7 @@ function analyze(aps) {
 
 async function scan(ranges, rediscover) {
   const prev = cfg.aps.filter(ip => ranges.includes(rangeOf(ip)));
-  const targets = [...new Set([...(await discover(ranges)), ...prev])].sort(ipSort);
+  const targets = [...new Set([...(await discover(ranges, rediscover)), ...prev])].sort(ipSort);
   cfg.aps = [...new Set([...cfg.aps, ...prev])].sort(ipSort); save();
   progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: targets.length };
   const res = await pool(targets, 40, ip => sshRun(ip, SCAN_CMD, null, 12000));

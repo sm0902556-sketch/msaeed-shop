@@ -158,6 +158,8 @@ html[data-mode=light][data-ui=app] .card{box-shadow:0 4px 18px rgba(0,0,0,.08)}
     <div class="mini"><a onclick="allChips('scanChips',1)">تحديد الكل</a>·<a onclick="allChips('scanChips',0)">إلغاء الكل</a></div>
     <div style="font-size:13px;color:var(--mut);margin-top:8px">لو المايكروتك شغّال، البرنامج بيجيب الأكسسات منه على طول (أسرع وأدق). غير كده بيلف على الرينج من .2 لـ .254.</div>
     <button class="btn big" style="margin-top:10px" id="scanBtn" onclick="doScan()">🔍 ابدأ الفحص</button>
+    <button class="btn ghost" id="scanDeepBtn" style="margin-top:8px" onclick="doScan(false,true)">🔎 فحص عميق (يلف على كل الرينج)</button>
+    <div style="font-size:12px;color:var(--mut);margin-top:4px">استخدمه لو عندك أكسس مش ظاهر في الفحص العادي — بيلف على كل الرينج ويمسك الأكسسات اللي مش في المايكروتك، ويفتكرها بعد كده.</div>
     <button class="btn big" style="margin-top:8px;background:linear-gradient(135deg,#ffcc80,#ffb74d)" id="probBtn" onclick="doScan(true)">🩺 دوّر على المشاكل</button>
     <button class="btn ghost" id="rbRangesBtn" style="margin-top:8px;color:var(--bad);border-color:var(--line)" onclick="rebootAllRanges()">🔁 رستارت لكل الرينجات</button><div id="rbRangesLog" style="margin-top:8px"></div>
     <div class="mut" style="font-size:12px;margin-top:8px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
@@ -444,11 +446,11 @@ async function withProgress(boxId,btns,fn){
 }
 const sec=ms=>{ms=+ms||0;const s=Math.round(ms/1000);return s<60?s+' ثانية':Math.floor(s/60)+' دقيقة'};
 
-async function doScan(focus){
+async function doScan(focus,deep){
   const ranges=picked('scanChips');if(!ranges.length)return toast('اختار رينج واحد على الأقل');
-  let j;try{j=await withProgress('scanProg',['scanBtn','probBtn'],async()=>{
-    let r=await api('scan',{ranges});
-    if(!r.error&&(r.okCount|0)===0){r=await api('scan',{ranges,rediscover:true})}  // أول فحص أحياناً مش بيلاقي — نعيد مرة تانية مع إعادة اكتشاف
+  let j;try{j=await withProgress('scanProg',['scanBtn','probBtn','scanDeepBtn'],async()=>{
+    let r=await api('scan',{ranges,rediscover:!!deep});
+    if(!r.error&&(r.okCount|0)===0&&!deep){r=await api('scan',{ranges,rediscover:true})}  // أول فحص أحياناً مش بيلاقي — نعيد مرة تانية مع إعادة اكتشاف
     return r;
   })}catch(e){return}
   if(j.error){$('scanRes').innerHTML=`<div class="card"><div class="diag bad">${esc(j.error)}</div></div>`;return}

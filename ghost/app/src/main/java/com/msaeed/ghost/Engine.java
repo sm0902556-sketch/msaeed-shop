@@ -159,7 +159,7 @@ public class Engine {
         KeepAlive.start(ctx);   // يكمّل في الخلفية لو خرجت من البرنامج
         try {
             switch (path) {
-                case "discover": { List<String> f = discover(ranges); return new JSONObject().put("found", f.size()).toString(); }
+                case "discover": { List<String> f = discover(ranges, false); return new JSONObject().put("found", f.size()).toString(); }
                 case "discover_ranges": return discoverRanges().toString();
                 case "scan": return scan(ranges, b.optBoolean("rediscover")).toString();
                 case "kick": return new JSONObject().put("results", kick(b.optJSONArray("items"))).toString();
@@ -359,33 +359,25 @@ public class Engine {
         return new ArrayList<>(out);
     }
 
-    private List<String> discover(List<String> ranges) throws Exception {
+    private List<String> discover(List<String> ranges, boolean deep) throws Exception {
+        Set<String> rs = new HashSet<>(ranges);
+        // الأكسسات من Neighbors (سريعة)
+        List<String> mt = new ArrayList<>();
         if (cfg.optBoolean("mt_on") && !cfg.optString("mt_ip", "").isEmpty()) {
-            try {
-                List<String> mt = mtApIps(ranges);
-                if (!mt.isEmpty()) {
-                    Set<String> rs = new HashSet<>(ranges);
-                    JSONArray old = cfg.optJSONArray("aps");
-                    java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(mt);
-                    for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
-                    List<String> found = new ArrayList<>(merged);
-                    Collections.sort(found, Engine::ipCmp);
-                    List<String> all = new ArrayList<>();
-                    for (int i = 0; old != null && i < old.length(); i++) if (!rs.contains(rangeOf(old.optString(i)))) all.add(old.optString(i));
-                    all.addAll(found);
-                    Collections.sort(all, Engine::ipCmp);
-                    cfg.put("aps", new JSONArray(all));
-                    save();
-                    return found;
-                }
-            } catch (Exception e) { /* يرجع للطريقة العادية تحت */ }
+            try { mt = mtApIps(ranges); } catch (Exception e) { mt = new ArrayList<>(); }
         }
+        JSONArray old = cfg.optJSONArray("aps");
+        // بحث سريع: Neighbors + اللي اتفكر قبل كده
+        if (!deep && !mt.isEmpty()) {
+            java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(mt);
+            for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
+            return saveFound(ranges, new ArrayList<>(merged));
+        }
+        // فحص عميق (أو المايكروتك مقفول): يلف على كل الرينج
         final List<String> ips = ipsOf(ranges);
         final int port = cfg.optInt("port", 22);
-        // البحث الأول: كل العناوين
-        progress("البحث الأول على الرينج", ips.size());
+        progress("بيلف على كل الرينج", ips.size());
         List<String> found = probeAll(ips, port, 120, 1200);
-        // البحث التاني: العناوين اللي مردتش بس، بوقت انتظار أطول
         Set<String> got = new HashSet<>(found);
         List<String> rest = new ArrayList<>();
         for (String ip : ips) if (!got.contains(ip)) rest.add(ip);
@@ -393,6 +385,14 @@ public class Engine {
             progress("البحث التاني (لقيت " + found.size() + " لحد دلوقتي)", rest.size());
             found.addAll(probeAll(rest, port, 120, 2500));
         }
+        // اضف اللي من Neighbors واللي اتفكر قبل كده
+        java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
+        merged.addAll(mt);
+        for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
+        return saveFound(ranges, new ArrayList<>(merged));
+    }
+
+    private List<String> saveFound(List<String> ranges, List<String> found) {
         Collections.sort(found, Engine::ipCmp);
         Set<String> rs = new HashSet<>(ranges);
         List<String> all = new ArrayList<>();
@@ -496,7 +496,7 @@ public class Engine {
         Set<String> prev = new HashSet<>();
         JSONArray aps = cfg.optJSONArray("aps");
         for (int i = 0; aps != null && i < aps.length(); i++) if (rs.contains(rangeOf(aps.optString(i)))) prev.add(aps.optString(i));
-        Set<String> tset = new HashSet<>(discover(ranges));
+        Set<String> tset = new HashSet<>(discover(ranges, rediscover));
         tset.addAll(prev);
         List<String> targets = new ArrayList<>(tset);
         Collections.sort(targets, Engine::ipCmp);
@@ -775,7 +775,7 @@ public class Engine {
 
     private JSONArray install(List<String> ranges, boolean remove) throws Exception {
         final String script = remove ? UNINSTALL : installer();
-        List<String> targets = discover(ranges);
+        List<String> targets = discover(ranges, false);
         progress(remove ? "بشيل السكريبت" : "بركّب السكريبت", targets.size());
         List<JSONObject> res = pool(targets, 20, ip -> {
             Res r = ssh(ip, "sh -s", script, 20000);
