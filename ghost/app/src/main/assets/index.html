@@ -271,7 +271,7 @@ function hideUpd(){$('updGate').classList.add('hide')}
 async function updGate(silent){if(!silent)showChecking();let v;
   try{v=await Promise.race([NATIVE?api('upd_check'):rawApi('upd_check'),new Promise((_,rej)=>setTimeout(()=>rej('to'),10000))]);}
   catch(e){if(!silent){$('ugTitle').textContent='النت ضعيف';$('ugMsg').textContent='مقدرتش أراجع التحديث. البرنامج هيفتح عادي، أو دوس إعادة المحاولة.';$('ugRetry').classList.remove('hide');}return true}
-  if(!v||v.error||v.latest){if(!silent)hideUpd();return true}   // مفيش نت أو عنده آخر نسخة
+  if(!v||v.error||v.latest){if(!silent){$('ugTitle').textContent='🔎 جاري التحميل';$('ugMsg').innerHTML='<span class="spin"></span> جاري الاتصال...';}return true}   // مفيش نت أو عنده آخر نسخة — نسيب اللودر لحد ما البرنامج يفتح
   if(v.updated){showGate('بيتحدّث للإصدار '+v.name,'ثواني والبرنامج هيفتح بالنسخة الجديدة...');return false}
   if(v.apk){showGate('لازم تحدّث البرنامج','فيه إصدار جديد '+v.name+(v.notes?' ('+v.notes+')':'')+'، والبرنامج مش هيشتغل غير بعد التحديث. دوس «نزّل التحديث» وبعدين «تثبيت».');
     const b=$('ugBtn');b.classList.remove('hide');b.onclick=()=>Android.openLink(v.url);$('ugRetry').classList.remove('hide');return false}
@@ -834,15 +834,17 @@ async function bioToggle(on){if(on){const st=bioSt();
     try{localStorage.setItem('bio','1')}catch(e){}BIO_DONE=true;toast('✅ البرنامج هيتقفل بالبصمة')}
   else{try{localStorage.setItem('bio','0')}catch(e){}toast('اتلغى قفل البصمة')}}
 async function init(){
-  if(!(await updGate()))return;
-  hideUpd();
+  if(!(await updGate()))return;   // لو محتاج تحديث إجباري بيوقف هنا، وغير كده بيسيب اللودر ظاهر
   let st='open';try{st=await LK.state()}catch(e){}
-  if(st!=='open'){showLock(st);return}
-  if(bioEnabled()&&!BIO_DONE){try{await loadCfg()}catch(e){}usersRender();themeUI();bioInitUI();bioShow();return}
+  if(st!=='open'){hideUpd();showLock(st);return}
+  if(bioEnabled()&&!BIO_DONE){try{await loadCfg()}catch(e){}try{usersRender();themeUI();bioInitUI()}catch(e){}bioShow();return}
   if(NATIVE){document.querySelectorAll('.pcOnly').forEach(e=>e.remove());try{$('curVer').textContent=Android.appVersion()}catch(e){}showJustUpdated();setTimeout(()=>{try{const p=Android.takeBgScan&&Android.takeBgScan();if(p)window.__bgScan(p)}catch(e){}},800)}
   else{try{const v=await api('version');$('curVer').textContent=v.name}catch(e){}}
-  $('verTxt').textContent='إصدار '+$('curVer').textContent+' —';
-  setTimeout(()=>checkUpd(false),2500);try{await loadCfg();$('app').classList.remove('hide');$('lockBox').classList.add('hide');usersRender();themeUI()}catch(e){}}
+  try{$('verTxt').textContent='إصدار '+$('curVer').textContent+' —';}catch(e){}
+  setTimeout(()=>checkUpd(false),2500);
+  try{await loadCfg()}catch(e){}
+  hideUpd();$('app').classList.remove('hide');$('lockBox').classList.add('hide');  // البرنامج يفتح حتى لو حصل غلط في تحميل الإعدادات
+  try{usersRender();themeUI()}catch(e){}}
 init();
 </script>
 </body>
