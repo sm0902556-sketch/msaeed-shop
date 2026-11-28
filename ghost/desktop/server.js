@@ -116,17 +116,22 @@ function ipsOf(ranges) {
 const rangeOf = ip => ip.split('.').slice(0, 3).join('.');
 
 async function discoverRanges() {
-  const bases = [...new Set((cfg.ranges || []).map(r => r.split('.').slice(0, 2).join('.')).filter(x => /^\d{1,3}\.\d{1,3}$/.test(x)))];
-  if (!bases.length) bases.push('192.168');
-  const targets = [];
-  for (const base of bases) for (let n = 0; n <= 255; n++) targets.push(base + '.' + n);
-  progress = { busy: true, text: 'بدوّر على الرينجات', done: 0, total: targets.length };
-  const res = await pool(targets, 80, async base3 => {
-    const ip = base3 + '.1';
-    const [a, b] = await Promise.all([probe(ip, 80, 900), probe(ip, 8291, 900)]);
-    return a || b;
-  });
-  return { ranges: targets.filter((_, i) => res[i]) };
+  if (!cfg.mt_on || !cfg.mt_ip) throw new Error('شغّل المايكروتك في الإعدادات الأول عشان أجيب الرينجات من Neighbors');
+  progress = { busy: true, text: 'بجيب الرينجات من المايكروتك (Neighbors)', done: 0, total: 1 };
+  const r = await mtOpen(); const set = {};
+  try {
+    for (const x of await r.run('/ip/neighbor/print', '=.proplist=address,platform,identity,version')) {
+      const a = String(x.address || '').trim();
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(a)) continue;
+      // بس الأكسسات (OpenWrt/Linux)، مش المايكروتك ولا الـ VPN
+      const tag = ((x.platform || '') + ' ' + (x.version || '') + ' ' + (x.identity || '')).toLowerCase();
+      if (/mikrotik|routeros/.test(tag) && !/openwrt|linux/.test(tag)) continue;
+      set[a.split('.').slice(0, 3).join('.')] = true;
+    }
+  } finally { r.close(); }
+  progress.done = 1;
+  const ranges = Object.keys(set).sort((a, b) => a.split('.').map(Number).reduce((s, n, i) => s || n - b.split('.').map(Number)[i], 0));
+  return { ranges };
 }
 async function discover(ranges) {
   const ips = ipsOf(ranges);

@@ -367,29 +367,30 @@ public class Engine {
         return found;
     }
 
-    // استكشاف الرينجات: بيدوّر على المايكروتك (.1) في كل /24 جوه نفس الـ 192.168
+    // استكشاف الرينجات من المايكروتك (IP > Neighbors) — الأكسسات (OpenWrt) بس
     private JSONObject discoverRanges() throws Exception {
-        java.util.LinkedHashMap<String,Boolean> bm = new java.util.LinkedHashMap<>();
-        JSONArray rs = cfg.optJSONArray("ranges");
-        for (int i = 0; rs != null && i < rs.length(); i++) {
-            String[] pp = rs.optString(i).split("\\.");
-            if (pp.length >= 2) bm.put(pp[0] + "." + pp[1], true);
-        }
-        if (bm.isEmpty()) bm.put("192.168", true);
-        final List<String> targets = new ArrayList<>();
-        for (String base : bm.keySet()) for (int n = 0; n <= 255; n++) targets.add(base + "." + n);
-        progress("بدوّر على الرينجات", targets.size());
-        List<Boolean> res = pool(targets, 80, base3 -> {
-            String ip = base3 + ".1";
-            return tcpUp(ip, 80, 900) || tcpUp(ip, 8291, 900);
+        if (!cfg.optBoolean("mt_on") || cfg.optString("mt_ip", "").isEmpty())
+            throw new Exception("شغّل المايكروتك في الإعدادات الأول عشان أجيب الرينجات من Neighbors");
+        progress("بجيب الرينجات من المايكروتك (Neighbors)", 1);
+        java.util.TreeSet<String> set = new java.util.TreeSet<>((a, b) -> {
+            String[] x = a.split("\\."), y = b.split("\\.");
+            for (int i = 0; i < 3; i++) { int d = Integer.parseInt(x[i]) - Integer.parseInt(y[i]); if (d != 0) return d; }
+            return 0;
         });
+        try (Ros r = mtOpen()) {
+            for (Map<String, String> x : r.run("/ip/neighbor/print", "=.proplist=address,platform,identity,version")) {
+                String a = x.getOrDefault("address", "").trim();
+                if (!a.matches("\\d{1,3}(\\.\\d{1,3}){3}")) continue;
+                String tag = (x.getOrDefault("platform", "") + " " + x.getOrDefault("version", "") + " " + x.getOrDefault("identity", "")).toLowerCase();
+                if ((tag.contains("mikrotik") || tag.contains("routeros")) && !(tag.contains("openwrt") || tag.contains("linux"))) continue;
+                String[] pp = a.split("\\.");
+                set.add(pp[0] + "." + pp[1] + "." + pp[2]);
+            }
+        }
+        pDone.incrementAndGet();
         JSONArray found = new JSONArray();
-        for (int i = 0; i < targets.size(); i++) if (Boolean.TRUE.equals(res.get(i))) found.put(targets.get(i));
+        for (String r : set) found.put(r);
         return new JSONObject().put("ranges", found);
-    }
-    private boolean tcpUp(String ip, int port, int timeout) {
-        try (Socket so = new Socket()) { so.connect(new InetSocketAddress(ip, port), timeout); return true; }
-        catch (Exception e) { return false; }
     }
 
     // ---------------- scan ----------------
