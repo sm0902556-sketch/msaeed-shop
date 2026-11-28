@@ -161,7 +161,7 @@ public class Engine {
             switch (path) {
                 case "discover": { List<String> f = discover(ranges, false); return new JSONObject().put("found", f.size()).toString(); }
                 case "discover_ranges": return discoverRanges().toString();
-                case "scan": return scan(ranges, b.optBoolean("rediscover")).toString();
+                case "scan": return scan(ranges, b.optBoolean("fast")).toString();
                 case "kick": return new JSONObject().put("results", kick(b.optJSONArray("items"))).toString();
                 case "client_diag": return clientDiag(b.optString("q")).toString();
                 case "mt_fix": return mtFix(b.optString("mac"), b.optJSONArray("ips")).toString();
@@ -359,33 +359,41 @@ public class Engine {
         return new ArrayList<>(out);
     }
 
-    private List<String> discover(List<String> ranges, boolean deep) throws Exception {
+    private List<String> discover(List<String> ranges, boolean fast) throws Exception {
         Set<String> rs = new HashSet<>(ranges);
-        // الأكسسات من Neighbors (سريعة)
+        // الأكسسات من Neighbors (سريعة) — بتتضاف دايماً
         List<String> mt = new ArrayList<>();
         if (cfg.optBoolean("mt_on") && !cfg.optString("mt_ip", "").isEmpty()) {
             try { mt = mtApIps(ranges); } catch (Exception e) { mt = new ArrayList<>(); }
         }
         JSONArray old = cfg.optJSONArray("aps");
-        // بحث سريع: Neighbors + اللي اتفكر قبل كده
-        if (!deep && !mt.isEmpty()) {
+        // فحص سريع: Neighbors + اللي اتفكر قبل كده بس
+        if (fast && !mt.isEmpty()) {
             java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(mt);
             for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
             return saveFound(ranges, new ArrayList<>(merged));
         }
-        // فحص عميق (أو المايكروتك مقفول): يلف على كل الرينج
+        // الفحص الشامل: يلف على كل الرينج (3 لفّات، الأخيرة للأجهزة البطيئة) + Neighbors + اللي اتفكر
         final List<String> ips = ipsOf(ranges);
         final int port = cfg.optInt("port", 22);
         progress("بيلف على كل الرينج", ips.size());
-        List<String> found = probeAll(ips, port, 120, 1200);
+        List<String> found = probeAll(ips, port, 128, 1500);
         Set<String> got = new HashSet<>(found);
         List<String> rest = new ArrayList<>();
         for (String ip : ips) if (!got.contains(ip)) rest.add(ip);
         if (!rest.isEmpty()) {
-            progress("البحث التاني (لقيت " + found.size() + " لحد دلوقتي)", rest.size());
-            found.addAll(probeAll(rest, port, 120, 2500));
+            progress("البحث التاني (لقيت " + found.size() + ")", rest.size());
+            List<String> f2 = probeAll(rest, port, 128, 3000);
+            found.addAll(f2);
+            Set<String> g2 = new HashSet<>(f2);
+            List<String> rest2 = new ArrayList<>();
+            for (String ip : rest) if (!g2.contains(ip)) rest2.add(ip);
+            rest = rest2;
         }
-        // اضف اللي من Neighbors واللي اتفكر قبل كده
+        if (!rest.isEmpty()) {
+            progress("بحث أخير للأجهزة البطيئة (لقيت " + found.size() + ")", rest.size());
+            found.addAll(probeAll(rest, port, 80, 5000));
+        }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);
         for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
