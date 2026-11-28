@@ -115,6 +115,19 @@ function ipsOf(ranges) {
 }
 const rangeOf = ip => ip.split('.').slice(0, 3).join('.');
 
+async function discoverRanges() {
+  const bases = [...new Set((cfg.ranges || []).map(r => r.split('.').slice(0, 2).join('.')).filter(x => /^\d{1,3}\.\d{1,3}$/.test(x)))];
+  if (!bases.length) bases.push('192.168');
+  const targets = [];
+  for (const base of bases) for (let n = 0; n <= 255; n++) targets.push(base + '.' + n);
+  progress = { busy: true, text: 'بدوّر على الرينجات', done: 0, total: targets.length };
+  const res = await pool(targets, 80, async base3 => {
+    const ip = base3 + '.1';
+    const [a, b] = await Promise.all([probe(ip, 80, 900), probe(ip, 8291, 900)]);
+    return a || b;
+  });
+  return { ranges: targets.filter((_, i) => res[i]) };
+}
 async function discover(ranges) {
   const ips = ipsOf(ranges);
   const port = +cfg.port || 22;
@@ -555,6 +568,7 @@ const server = http.createServer(async (req, res) => {
     }
     case '/api/diag': return send(res, await diag(String(b.ip || '')));
     case '/api/discover': return guard(res, async () => { const f = await discover(ranges); return { found: f.length, total: cfg.aps.length }; });
+    case '/api/discover_ranges': return guard(res, () => discoverRanges());
     case '/api/scan': return guard(res, () => scan(ranges, !!b.rediscover));
     case '/api/kick': return guard(res, async () => ({ results: await kick(b.items) }));
     case '/api/client_diag': return guard(res, () => clientDiag(b.q));

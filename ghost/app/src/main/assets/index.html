@@ -154,6 +154,7 @@ html[data-mode=light][data-ui=app] .card{box-shadow:0 4px 18px rgba(0,0,0,.08)}
     <div style="font-size:13px;color:var(--mut);margin-bottom:8px">دوس على الرينج عشان تختاره (هيبقى دهبي)، ودوس تاني عشان تشيله.</div>
     <div id="scanChips" class="chips"></div>
     <div class="row" style="margin-top:10px"><input id="newRange" placeholder="رينج جديد: 192.168.55" inputmode="decimal" onkeydown="if(event.key==='Enter')addRange()"><button class="btn" style="flex:0 0 auto" onclick="addRange()">➕ إضافة</button></div>
+    <button class="btn ghost" id="discRangesBtn" style="margin-top:8px" onclick="discRanges()">🧭 استكشاف الرينجات الموجودة</button><div id="discRangesRes" style="margin-top:8px"></div>
     <div class="mini"><a onclick="allChips('scanChips',1)">تحديد الكل</a>·<a onclick="allChips('scanChips',0)">إلغاء الكل</a></div>
     <div style="font-size:13px;color:var(--mut);margin-top:8px">البحث بيلف على الرينج مرتين، من .2 لـ .254، عشان يلاقي كل الأكسسات حتى البطيئة.</div>
     <button class="btn big" style="margin-top:10px" id="scanBtn" onclick="doScan()">🔍 ابدأ الفحص</button>
@@ -413,6 +414,15 @@ async function addRange(){let v=$('newRange').value.trim().replace(/\.x$/i,'').r
     const j=await api('config',{config:{ranges:[...CFG.ranges,v]}});if(j.error)return toast(j.error);CFG.ranges=j.config.ranges;$('c_ranges').value=CFG.ranges.join('\n')}
   try{const k='sel_scanChips';const sel=JSON.parse(localStorage.getItem(k)||'[]');if(!sel.includes(v)){sel.push(v);localStorage.setItem(k,JSON.stringify(sel))}}catch(e){}
   $('newRange').value='';chips('scanChips');chips('instChips');toast('اتضاف \u2066'+v+'.x\u2069')}
+async function discRanges(){const btn=$('discRangesBtn');
+  let j;try{j=await withProgress('discRangesRes',['discRangesBtn'],()=>api('discover_ranges'))}catch(e){return}
+  if(j.error)return toast(j.error);
+  const list=j.ranges||[];
+  $('discRangesRes').innerHTML=list.length?`<div class="diag ok">لقيت ${list.length} رينج فيها جهاز على .1 (غالباً المايكروتك):</div>`+
+    list.map(r=>`<div class="gh" style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span class="ltr">${esc(r)}.x</span>${CFG.ranges.includes(r)?'<span style="color:var(--mut);font-size:12px">متسجل عندك ✓</span>':`<button class="btn" style="flex:0 0 auto;padding:6px 12px;font-size:13px" onclick="addRangeVal('${esc(r)}',this)">➕ ضيفه</button>`}</div>`).join('')
+    :`<div class="diag warn">مالقيتش أي رينج فيها جهاز على .1 — اتأكد إنك متوصل بالشبكة.</div>`;
+}
+async function addRangeVal(v,btn){if(btn){btn.disabled=true;btn.textContent='...'}$('newRange').value=v;await addRange();if(btn)btn.textContent='✅ اتضاف'}
 async function delRange(r){if(!confirm('امسح الرينج '+r+'.x من القايمة؟'))return;
   const j=await api('config',{config:{ranges:CFG.ranges.filter(x=>x!==r)}});if(j.error)return toast(j.error);
   CFG.ranges=j.config.ranges;$('c_ranges').value=CFG.ranges.join('\n');chips('scanChips');chips('instChips');toast('اتمسح')}

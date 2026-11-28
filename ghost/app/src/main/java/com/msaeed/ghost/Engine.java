@@ -160,6 +160,7 @@ public class Engine {
         try {
             switch (path) {
                 case "discover": { List<String> f = discover(ranges); return new JSONObject().put("found", f.size()).toString(); }
+                case "discover_ranges": return discoverRanges().toString();
                 case "scan": return scan(ranges, b.optBoolean("rediscover")).toString();
                 case "kick": return new JSONObject().put("results", kick(b.optJSONArray("items"))).toString();
                 case "client_diag": return clientDiag(b.optString("q")).toString();
@@ -364,6 +365,31 @@ public class Engine {
         cfg.put("aps", new JSONArray(all));
         save();
         return found;
+    }
+
+    // استكشاف الرينجات: بيدوّر على المايكروتك (.1) في كل /24 جوه نفس الـ 192.168
+    private JSONObject discoverRanges() throws Exception {
+        java.util.LinkedHashMap<String,Boolean> bm = new java.util.LinkedHashMap<>();
+        JSONArray rs = cfg.optJSONArray("ranges");
+        for (int i = 0; rs != null && i < rs.length(); i++) {
+            String[] pp = rs.optString(i).split("\\.");
+            if (pp.length >= 2) bm.put(pp[0] + "." + pp[1], true);
+        }
+        if (bm.isEmpty()) bm.put("192.168", true);
+        final List<String> targets = new ArrayList<>();
+        for (String base : bm.keySet()) for (int n = 0; n <= 255; n++) targets.add(base + "." + n);
+        progress("بدوّر على الرينجات", targets.size());
+        List<Boolean> res = pool(targets, 80, base3 -> {
+            String ip = base3 + ".1";
+            return tcpUp(ip, 80, 900) || tcpUp(ip, 8291, 900);
+        });
+        JSONArray found = new JSONArray();
+        for (int i = 0; i < targets.size(); i++) if (Boolean.TRUE.equals(res.get(i))) found.put(targets.get(i));
+        return new JSONObject().put("ranges", found);
+    }
+    private boolean tcpUp(String ip, int port, int timeout) {
+        try (Socket so = new Socket()) { so.connect(new InetSocketAddress(ip, port), timeout); return true; }
+        catch (Exception e) { return false; }
     }
 
     // ---------------- scan ----------------
