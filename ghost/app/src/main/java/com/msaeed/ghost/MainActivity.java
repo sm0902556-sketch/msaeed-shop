@@ -23,6 +23,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.webkit.WebViewAssetLoader;
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -37,7 +43,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     // زوّد الرقم ده (وفي ghost/engine-version.txt) لما تغيّر في كود الجافا
-    static final int ENGINE = 21;
+    static final int ENGINE = 22;
     static final String UPD = "https://github.com/sm0902556-sketch/msaeed-shop/releases/download/ghost-latest/";
 
     private WebView web;
@@ -86,6 +92,17 @@ public class MainActivity extends Activity {
         // إذن الإشعارات (أندرويد 13+) عشان إشعار الشغل في الخلفية
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        scheduleUpdateCheck();
+    }
+
+    // إشعار تحديث في الخلفية كل 6 ساعات، حتى لو البرنامج مقفول
+    private void scheduleUpdateCheck() {
+        try {
+            Constraints con = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
+            PeriodicWorkRequest w = new PeriodicWorkRequest.Builder(UpdateWorker.class, 6, TimeUnit.HOURS)
+                    .setConstraints(con).build();
+            WorkManager.getInstance(this).enqueueUniquePeriodicWork("ghostUpdateCheck", ExistingPeriodicWorkPolicy.KEEP, w);
+        } catch (Throwable t) { }
     }
 
     private File webFile() { return new File(getFilesDir(), "index.html"); }
