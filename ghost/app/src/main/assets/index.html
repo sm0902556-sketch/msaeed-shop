@@ -572,13 +572,34 @@ async function rebootList(aps,btn,log,doneLabel){btn.disabled=true;log.innerHTML
   for(const o of res.filter(o=>o.r.error))add('bad','⛔ <b class="ltr">'+esc(o.a.ip)+'</b>: '+esc(arE(o.r.error)));
   const okList=res.filter(o=>!o.r.error).map(o=>o.a.ip).sort((a,b)=>a.split('.').map(Number)[3]-b.split('.').map(Number)[3]);
   if(okList.length)add('ok','✅ <b>الأجهزة اللي خدت الأمر ('+okList.length+'):</b><br>'+okList.map(ip=>'<span class="ltr">'+esc(ip)+'</span>').join(' ، '));
+  const ipset=aps.map(a=>a.ip);
   const execAt=t0+W*1000,checkAt=execAt+60000,cd=add('info','');   // الفحص بعد 60 ثانية من الريستارت نفسه
-  const bg=scheduleCheck(checkAt);
+  scheduleCheck(checkAt);   // فحص خلفي كمان لو خرجت من البرنامج
+  let verified=false;
   const tick=()=>{if(!document.body.contains(cd))return;const now=Date.now();
-    if(now>=checkAt){cd.innerHTML='🔍 بعمل فحص تاني عشان أتأكد'+(bg?' (شغال في الخلفية، والنتيجة هتظهر لوحدها)':'')+'...';if(!bg)doScan(true);return}
-    cd.innerHTML=now<execAt?'⏳ الأكسسات هتعمل ريستارت بعد '+Math.ceil((execAt-now)/1000)+' ثانية، وبعدها بـ 60 ثانية هعمل فحص لوحدي'+(bg?' — حتى لو خرجت من البرنامج، وهيجيلك إشعار لما يخلص.':'.')
-      :'⏳ الأكسسات بتعمل ريستارت دلوقتي — هعمل فحص بعد '+Math.ceil((checkAt-now)/1000)+' ثانية، وهقولك مين عمل ريستارت ومين لأ.';setTimeout(tick,1000)};tick();
+    if(now>=checkAt){if(!verified){verified=true;verifyReboot(ipset,t0,cd)}return}
+    cd.innerHTML=now<execAt?'⏳ الأكسسات هتعمل ريستارت بعد '+Math.ceil((execAt-now)/1000)+' ثانية، وبعدها بـ 60 ثانية هفحصهم لوحدي عشان أتأكد إنهم رجعوا.'
+      :'⏳ الأكسسات بتعمل ريستارت دلوقتي — هفحصهم بعد '+Math.ceil((checkAt-now)/1000)+' ثانية عشان أتأكد مين رجع ومين لأ.';setTimeout(tick,1000)};tick();
   btn.textContent=doneLabel;}
+// فحص تأكيدي بعد الريستارت: يقول مين رجع فعلاً ومين لأ
+async function verifyReboot(ips,t0,cd){
+  const ranges=[...new Set(ips.map(ip=>ip.split('.').slice(0,3).join('.')))];
+  cd.className='diag info';cd.innerHTML='<span class="spin"></span> بعمل فحص تأكيدي عشان أشوف مين رجع...';
+  let j;try{j=await api('scan',{ranges})}catch(e){j=null}
+  if(!j||j.error){cd.className='diag warn';cd.innerHTML='⚠️ مقدرتش أعمل الفحص التأكيدي'+(j&&j.error?': '+esc(j.error):'')+'. اعمل فحص بنفسك بعد شوية.';return}
+  j.ranges=ranges;j.mode='prob';LAST=j;
+  const byIp={};(j.aps||[]).forEach(a=>byIp[a.ip]=a);
+  const sinceS=(Date.now()-t0)/1000;
+  const back=[],notback=[],missing=[];
+  for(const ip of ips){const a=byIp[ip];
+    if(!a){missing.push(ip);continue}
+    if(a.up&&a.up<sinceS+40)back.push(ip);else notback.push(ip)}
+  const srt=l=>l.sort((a,b)=>a.split('.').map(Number)[3]-b.split('.').map(Number)[3]).map(ip=>'<span class="ltr">'+esc(ip)+'</span>').join(' ، ');
+  cd.className='diag '+((notback.length||missing.length)?'warn':'ok');
+  let h='<b>نتيجة التأكيد:</b> رجعوا وعملوا ريستارت '+back.length+' من '+ips.length+' ✅';
+  if(notback.length)h+='<br>⛔ <b>ماعملوش ريستارت</b> (شغّالين من غير ما يقوموا): '+srt(notback);
+  if(missing.length)h+='<br>⚠️ <b>لسه مش راجعين</b> (بيقوموا أو مش بيردوا — استنى شوية وافحص تاني): '+srt(missing);
+  cd.innerHTML=h;}
 async function rebootGhostAps(){const ips=[...new Set(((LAST&&LAST.ghosts)||[]).map(g=>g.ip))];if(!ips.length)return;
   const aps=ips.map(ip=>({ip}));
   if(!confirm('هعمل ريستارت لـ '+aps.length+' أكسس اللي عليهم عملاء معلّقين:\n'+ips.join('  ')+'\n\nالعملاء على الأكسسات دي هيفصلوا والنت هيقف عليهم حوالي دقيقتين، لكن ده بيحل التعليق من جذوره. أكمل؟'))return;
