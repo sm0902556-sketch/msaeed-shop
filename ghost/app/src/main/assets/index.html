@@ -158,8 +158,10 @@ html[data-mode=light][data-ui=app] .card{box-shadow:0 4px 18px rgba(0,0,0,.08)}
     <div class="mini"><a onclick="allChips('scanChips',1)">تحديد الكل</a>·<a onclick="allChips('scanChips',0)">إلغاء الكل</a></div>
     <div style="font-size:13px;color:var(--mut);margin-top:8px">لو المايكروتك شغّال، البرنامج بيجيب الأكسسات منه على طول (أسرع وأدق). غير كده بيلف على الرينج من .2 لـ .254.</div>
     <button class="btn big" style="margin-top:10px" id="scanBtn" onclick="doScan()">🔍 ابدأ الفحص</button>
-    <button class="btn ghost" id="scanDeepBtn" style="margin-top:8px" onclick="doScan(false,true)">🔎 فحص عميق (يلف على كل الرينج)</button>
-    <div style="font-size:12px;color:var(--mut);margin-top:4px">استخدمه لو عندك أكسس مش ظاهر في الفحص العادي — بيلف على كل الرينج ويمسك الأكسسات اللي مش في المايكروتك، ويفتكرها بعد كده.</div>
+    <div style="font-size:13px;color:var(--mut);line-height:1.7;margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+      <b style="color:var(--gold2)">الفحص الشامل</b> بيجمع الطريقتين مع بعض: بياخد الأكسسات من المايكروتك (Neighbors) + بيلف على كل الرينج من .2 لـ .254 — فبيمسك <b style="color:var(--txt)">كل</b> الأكسسات حتى اللي مش ظاهرة في المايكروتك. أبطأ شوية بس أشمل، وأي أكسس يلاقيه بيفضل يفتكره بعد كده.
+    </div>
+    <button class="btn big" id="scanDeepBtn" style="margin-top:8px;background:linear-gradient(135deg,#b39ddb,#7e57c2)" onclick="doScan(false,true)">🔍🔎 فحص شامل (المايكروتك + كل الرينج مع بعض)</button>
     <button class="btn big" style="margin-top:8px;background:linear-gradient(135deg,#ffcc80,#ffb74d)" id="probBtn" onclick="doScan(true)">🩺 دوّر على المشاكل</button>
     <button class="btn ghost" id="rbRangesBtn" style="margin-top:8px;color:var(--bad);border-color:var(--line)" onclick="rebootAllRanges()">🔁 رستارت لكل الرينجات</button><div id="rbRangesLog" style="margin-top:8px"></div>
     <div class="mut" style="font-size:12px;margin-top:8px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
