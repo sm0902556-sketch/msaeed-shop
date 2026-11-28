@@ -1,6 +1,15 @@
 package com.msaeed.shop;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.util.Base64;
+import java.io.OutputStream;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -104,6 +113,16 @@ public class MainActivity extends Activity {
         if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
     }
 
+    File writeCache(String b64, String name) throws Exception {
+        File dir = new File(getCacheDir(), "share");
+        dir.mkdirs();
+        File f = new File(dir, name.replaceAll("[\\\\/:*?\"<>|]", "_"));
+        try (FileOutputStream o = new FileOutputStream(f)) { o.write(Base64.decode(b64, Base64.DEFAULT)); }
+        return f;
+    }
+
+    void toastUi(final String m) { runOnUiThread(() -> Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show()); }
+
     class Bridge {
         @JavascriptInterface
         public void openUrl(final String u) { runOnUiThread(() -> openExternal(u)); }
@@ -177,6 +196,67 @@ public class MainActivity extends Activity {
                     web.post(() -> web.evaluateJavascript(js, null));
                 } catch (Exception ignored) { }
             }).start();
+        }
+
+        @JavascriptInterface
+        public void sharePdf(String b64, String name, String phone, String text) {
+            try {
+                File f = writeCache(b64, name);
+                Uri uri = Uri.parse("content://" + getPackageName() + ".files/share/" + Uri.encode(f.getName()));
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("application/pdf");
+                i.putExtra(Intent.EXTRA_STREAM, uri);
+                if (text != null && !text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                String ph = phone == null ? "" : phone.replaceAll("\\D", "");
+                if (ph.startsWith("0")) ph = "2" + ph;
+                if (!ph.isEmpty()) {
+                    for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+                        try {
+                            Intent wi = new Intent(i);
+                            wi.setPackage(pkg);
+                            wi.putExtra("jid", ph + "@s.whatsapp.net");
+                            startActivity(wi);
+                            return;
+                        } catch (ActivityNotFoundException ignored) { }
+                    }
+                }
+                startActivity(Intent.createChooser(i, "إرسال الفاتورة"));
+            } catch (Exception e) { toastUi("حصلت مشكلة في إرسال الملف"); }
+        }
+
+        @JavascriptInterface
+        public void saveFile(String b64, String name, String mime) {
+            try {
+                byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/محل الإخوة");
+                    Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(data); }
+                    toastUi("✅ اتحفظ في التنزيلات ← محل الإخوة: " + name);
+                } else {
+                    File f = writeCache(b64, name);
+                    Uri uri = Uri.parse("content://" + getPackageName() + ".files/share/" + Uri.encode(f.getName()));
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType(mime);
+                    i.putExtra(Intent.EXTRA_STREAM, uri);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i, "حفظ / إرسال الملف"));
+                }
+            } catch (Exception e) { toastUi("حصلت مشكلة في حفظ الملف"); }
+        }
+
+        @JavascriptInterface
+        public void print(final String title) {
+            runOnUiThread(() -> {
+                PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                String t = title == null ? "محل الإخوة" : title;
+                PrintDocumentAdapter ad = web.createPrintDocumentAdapter(t);
+                pm.print(t, ad, new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+            });
         }
 
         @JavascriptInterface
