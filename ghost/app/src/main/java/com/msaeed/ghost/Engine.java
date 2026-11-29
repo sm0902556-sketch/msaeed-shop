@@ -85,11 +85,15 @@ public class Engine {
     private final Map<String,String> ipPass = new ConcurrentHashMap<>();
     private final Set<String> reachable = java.util.concurrent.ConcurrentHashMap.newKeySet(); // أكسسات بتتوصل مباشر (ممكن نستخدمها كجسر)
     private final Map<String,String> relayVia = new ConcurrentHashMap<>();                     // أكسس مقطوع -> جسر على نفس الشبكة
+    private final Map<String,String> rangeBridge = new ConcurrentHashMap<>();                   // شبكة -> جسر عرفنا إنه شغّال عليها
     private List<String> pickBridges(String target) {
         // كل الجيران اللي بنوصلهم على نفس الشبكة — نجرّبهم واحد ورا التاني لحد ما واحد يعدّينا
         List<String> out = new ArrayList<>();
         String rg = rangeOf(target);
         for (String b : reachable) if (!b.equals(target) && rangeOf(b).equals(rg) && ipPass.get(b) != null) out.add(b);
+        // الجسر اللي اتأكد إنه شغّال على الشبكة دي يتجرّب الأول (توفير وقت كبير)
+        String good = rangeBridge.get(rg);
+        if (good != null && !good.equals(target) && out.remove(good)) out.add(0, good);
         return out;
     }
     // قائمة الباسوردات اللي البرنامج يجربها (الرئيسي + الإضافيين)
@@ -284,9 +288,12 @@ public class Engine {
                 String low = raw.toLowerCase();
                 boolean isTimeout = (raw.contains("not established") || low.contains("timeout") || raw.contains("ETIMEDOUT") || raw.contains("EHOSTUNREACH")) && !low.contains("refused");
                 if (isTimeout) {
+                    int relayTO = Math.min(timeout, 5000); // مهلة قصيرة للجسر
+                    int tried = 0;
                     for (String bridge : pickBridges(ip)) {
-                        Res rb = sshRelay(r, bridge, ip, cmd, stdin, timeout);
-                        if (rb.ok) { relayVia.put(ip, bridge); return rb; }
+                        if (tried++ >= 6) break; // ما نضيّعش وقت على كل الجيران
+                        Res rb = sshRelay(r, bridge, ip, cmd, stdin, relayTO);
+                        if (rb.ok) { relayVia.put(ip, bridge); rangeBridge.put(rangeOf(ip), bridge); return rb; }
                         String rbraw = String.valueOf(rb.raw);
                         // الجسر وصل الأكسس بس الباسورد غلط — مفيش فايدة من جسر تاني
                         if (rbraw.contains("USERAUTH") || rbraw.contains("Auth fail")) return rb;

@@ -27,6 +27,7 @@ let cfg = { ranges: DEF_RANGES, from: 2, to: 254, user: 'root', password: '', pa
 const ipPass = {}; // الباسورد اللي نجح لكل أكسس
 const reachable = new Set(); // أكسسات بتتوصل بشكل مباشر (ممكن نستخدمها كجسر)
 const relayVia = {};          // أكسس مش بيتوصل -> أكسس جسر على نفس الشبكة
+const rangeBridge = {};       // شبكة -> جسر عرفنا إنه شغّال عليها (نجرّبه الأول للباقي)
 function passList() {
   const out = [];
   if (cfg.multi) {
@@ -98,8 +99,12 @@ function sshRelay(bridgeIp, target, cmd, stdin, timeout, bridgePass) {
 }
 function pickBridges(target) {
   // كل الجيران اللي بنوصلهم على نفس الشبكة — نجرّبهم واحد ورا التاني لحد ما واحد يعدّينا
-  const out = [];
-  for (const b of reachable) if (b !== target && rangeOf(b) === rangeOf(target) && ipPass[b] !== undefined) out.push(b);
+  const rg = rangeOf(target);
+  let out = [];
+  for (const b of reachable) if (b !== target && rangeOf(b) === rg && ipPass[b] !== undefined) out.push(b);
+  // الجسر اللي اتأكد إنه شغّال على الشبكة دي يتجرّب الأول (توفير وقت كبير)
+  const good = rangeBridge[rg];
+  if (good && good !== target && out.includes(good)) out = [good, ...out.filter(b => b !== good)];
   return out;
 }
 async function sshRun(ip, cmd, stdin, timeout = 12000) {
@@ -123,10 +128,14 @@ async function sshRun(ip, cmd, stdin, timeout = 12000) {
       // الأكسس مش بيرد (timeout) — نجرّب نوصله من خلال أكسس جسر على نفس الشبكة
       const isTimeout = /ETIMEDOUT|handshake timeout|timed out|not established|EHOSTUNREACH|ENETUNREACH/i.test(raw);
       if (isTimeout) {
+        // مهلة قصيرة للجسر: لو الجار على نفس السيجمنت بيوصل بسرعة، وإلا نعدّي للي بعده
+        const relayTO = Math.min(timeout, 5000);
         const bridges = pickBridges(ip);
+        let tried = 0;
         for (const bridge of bridges) {
-          const rr = await sshRelay(bridge, ip, cmd, stdin, timeout, ipPass[bridge]);
-          if (rr.ok) { relayVia[ip] = bridge; return rr; }
+          if (tried++ >= 6) break; // ما نضيّعش وقت على كل الجيران
+          const rr = await sshRelay(bridge, ip, cmd, stdin, relayTO, ipPass[bridge]);
+          if (rr.ok) { relayVia[ip] = bridge; rangeBridge[rangeOf(ip)] = bridge; return rr; }
           // لو الجسر دخل الأكسس بس الباسورد غلط، مفيش فايدة نجرّب جسر تاني
           if (!/forward fail|الجسر/.test(String(rr.err || ''))) return rr;
           // غير كده (الجسر ده مقدرش يوصله) — نكمّل على الجار اللي بعده
