@@ -23,31 +23,8 @@ const UPD = 'https://github.com/sm0902556-sketch/msaeed-shop/releases/download/g
 const https = require('https');
 const { spawn } = require('child_process');
 const DEF_RANGES = [15, 16, 17, 18, 20, 30, 35, 40, 50, 60, 70, 80, 90, 100].map(n => '192.168.' + n);
-let cfg = { ranges: DEF_RANGES, from: 2, to: 254, user: 'root', password: '', passwords: [], multi: false, port: 22, ports: [], pin: '', listen_port: 8091, aps: [] };
+let cfg = { ranges: DEF_RANGES, from: 2, to: 254, user: 'root', password: '', passwords: [], multi: false, port: 22, pin: '', listen_port: 8091, aps: [] };
 const ipPass = {}; // الباسورد اللي نجح لكل أكسس
-const ipPort = {}; // البورت اللي نجح لكل أكسس
-const DEFAULT_SSH_PORTS = [22, 2222, 2022, 222, 8022, 2200, 22222, 2322, 2221, 62222];
-function portList() {
-  const out = [+cfg.port || 22];
-  for (const p of (cfg.ports || [])) { const n = +p; if (n && n > 0 && n < 65536 && !out.includes(n)) out.push(n); }
-  for (const n of DEFAULT_SSH_PORTS) if (!out.includes(n)) out.push(n);  // بورتات SSH الشائعة — اكتشاف تلقائي
-  return out;
-}
-// بيرجّع البورتات المفتوحة فعلاً من اللي بنجرّبها (عشان مانضيّعش وقت SSH على بورت مقفول)
-function openPorts(ip, ports, timeout) {
-  return Promise.all(ports.map(port => new Promise(res => {
-    const s = net.connect({ host: ip, port });
-    const end = ok => { try { s.destroy(); } catch (e) {} res(ok ? port : 0); };
-    s.setTimeout(timeout, () => end(false)); s.on('connect', () => end(true)); s.on('error', () => end(false));
-  }))).then(r => r.filter(Boolean));
-}
-function probeAny(ip, ports, timeout) {
-  return new Promise(res => {
-    let left = ports.length, done = false;
-    const fin = ok => { if (done) return; if (ok) { done = true; res(true); } else { left--; if (left <= 0) res(false); } };
-    for (const port of ports) { const s = net.connect({ host: ip, port }); s.setTimeout(timeout, () => { s.destroy(); fin(false); }); s.on('connect', () => { s.destroy(); fin(true); }); s.on('error', () => fin(false)); }
-  });
-}
 function passList() {
   const out = [];
   if (cfg.multi) {
@@ -93,32 +70,21 @@ function arErr(e) {
 }
 
 async function sshRun(ip, cmd, stdin, timeout = 12000) {
-  let ports;
-  const gport = ipPort[ip];
-  if (gport !== undefined) ports = [gport];                 // عارف بورته من قبل
-  else ports = await openPorts(ip, portList(), 1200);        // اكتشف البورت المفتوح لوحدك
-  if (!ports.length) ports = [+cfg.port || 22];              // مفيش بورت مفتوح ظاهر — جرّب 22 عادي
   let pl = passList();
   const good = ipPass[ip];
-  if (good !== undefined) pl = [good, ...pl.filter(p => p !== good)];
-  let lastConn = null;
-  for (const port of ports) {
-    let connFailed = false;
-    for (const pw of pl) {
-      const r = await sshOne(ip, cmd, stdin, timeout, pw, port);
-      if (r.ok) { ipPort[ip] = port; ipPass[ip] = pw; return r; }
-      const raw = String(r.raw || '');
-      const authFail = /Auth|USERAUTH|All configured authentication/i.test(raw);
-      if (authFail) continue;
-      lastConn = r; connFailed = true; break;
-    }
-    if (!connFailed)
-      return { ip, ok: false, out: '', err: 'اسم المستخدم أو الباسورد غلط (جربت ' + pl.length + ' باسورد)', raw: 'Auth fail', ms: 0 };
+  if (good !== undefined) { pl = [good, ...pl.filter(p => p !== good)]; }
+  let r;
+  for (const pw of pl) {
+    r = await sshOne(ip, cmd, stdin, timeout, pw);
+    if (r.ok) { ipPass[ip] = pw; return r; }
+    const raw = String(r.raw || '');
+    const authFail = /Auth|USERAUTH|All configured authentication/i.test(raw);
+    if (!authFail) return r; // مشكلة مش في الباسورد (الأكسس مش بيرد)
   }
-  return lastConn || { ip, ok: false, out: '', err: 'مش قادر يوصل — البورت مقفول (جربت 22 والبورتات الشائعة)', raw: 'connect', ms: 0 };
+  return { ip, ok: false, out: '', err: 'اسم المستخدم أو الباسورد غلط (جربت ' + pl.length + ' باسورد)', raw: 'Auth fail', ms: 0 };
 }
 
-function sshOne(ip, cmd, stdin, timeout, pass, port) {
+function sshOne(ip, cmd, stdin, timeout, pass) {
   return new Promise(res => {
     const c = new Client(); let out = '', err = '', done = false;
     const t0 = Date.now(); const fin = e => { if (done) return; done = true; clearTimeout(t); try { c.end(); } catch (x) {} res({ ip, ok: !e, out, err: e ? arErr(e) : err, raw: e ? String(e.message || e) : '', ms: Date.now() - t0 }); };
@@ -133,7 +99,7 @@ function sshOne(ip, cmd, stdin, timeout, pass, port) {
     c.on('keyboard-interactive', (n, i, l, prompts, f) => f(prompts.map(() => pass || '')));
     try {
       c.connect({
-        host: ip, port: port || +cfg.port || 22, username: cfg.user || 'root', password: pass || undefined,
+        host: ip, port: +cfg.port || 22, username: cfg.user || 'root', password: pass || undefined,
         tryKeyboard: true, readyTimeout: timeout,
         algorithms: { kex: { append: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'] } }
       });
@@ -199,19 +165,18 @@ async function discover(ranges, fast) {
   const ips = ipsOf(ranges);
   const port = +cfg.port || 22;
   progress = { busy: true, text: 'بيلف على كل الرينج', done: 0, total: ips.length };
-  const pl = portList();
   const r1 = await pool(ips, 128, ip => probe(ip, port, 1500));
   const found = ips.filter((_, i) => r1[i]);
   let rest = ips.filter((_, i) => !r1[i]);
   if (rest.length) {
-    progress = { busy: true, text: `البحث التاني على كل البورتات (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r2 = await pool(rest, 96, ip => probeAny(ip, pl, 2500));
+    progress = { busy: true, text: `البحث التاني (لقيت ${found.length})`, done: 0, total: rest.length };
+    const r2 = await pool(rest, 128, ip => probe(ip, port, 3000));
     found.push(...rest.filter((_, i) => r2[i]));
     rest = rest.filter((_, i) => !r2[i]);
   }
   if (rest.length) {
     progress = { busy: true, text: `بحث أخير للأجهزة البطيئة (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r3 = await pool(rest, 64, ip => probeAny(ip, pl, 4500));
+    const r3 = await pool(rest, 80, ip => probe(ip, port, 5000));
     found.push(...rest.filter((_, i) => r3[i]));
   }
   const all = [...new Set([...found, ...mt, ...prev])].sort(ipSort);
@@ -615,13 +580,12 @@ const server = http.createServer(async (req, res) => {
         if (n.mt_clear) cfg.mt_pass = '';
         if (typeof n.mt_on === 'boolean') cfg.mt_on = n.mt_on;
         if (typeof n.multi === 'boolean') { cfg.multi = n.multi; for (const k in ipPass) delete ipPass[k]; }
-        if (Array.isArray(n.ports)) { cfg.ports = n.ports.map(x => +String(x).trim()).filter(x => x > 0 && x < 65536); for (const k in ipPort) delete ipPort[k]; }
         if (Array.isArray(n.passwords)) {
           const pw = n.passwords.map(x => String(x).trim()).filter(Boolean);
           cfg.passwords = pw; cfg.password = pw[0] || '';
           for (const k in ipPass) delete ipPass[k];
         }
-        for (const k of ['from', 'to', 'port', 'listen_port', 'mt_port']) if (+n[k]) { cfg[k] = +n[k]; if (k === 'port') for (const kk in ipPort) delete ipPort[kk]; }
+        for (const k of ['from', 'to', 'port', 'listen_port', 'mt_port']) if (+n[k]) cfg[k] = +n[k];
         save();
       }
       {

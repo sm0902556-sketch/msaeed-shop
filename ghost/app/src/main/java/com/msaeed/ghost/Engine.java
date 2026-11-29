@@ -83,26 +83,6 @@ public class Engine {
 
     // الباسورد اللي نجح لكل أكسس، عشان مانجربش كل الباسوردات كل مرة
     private final Map<String,String> ipPass = new ConcurrentHashMap<>();
-    private final Map<String,Integer> ipPort = new ConcurrentHashMap<>();
-    private static final int[] DEFAULT_SSH_PORTS = {22, 2222, 2022, 222, 8022, 2200, 22222, 2322, 2221, 62222};
-    private List<Integer> portList() {
-        java.util.LinkedHashSet<Integer> out = new java.util.LinkedHashSet<>();
-        out.add(cfg.optInt("port", 22));
-        JSONArray pa = cfg.optJSONArray("ports");
-        for (int i = 0; pa != null && i < pa.length(); i++) { int n = pa.optInt(i); if (n > 0 && n < 65536) out.add(n); }
-        for (int n : DEFAULT_SSH_PORTS) out.add(n);
-        return new ArrayList<>(out);
-    }
-    private boolean tcpUp(String ip, int port, int timeout) {
-        try (Socket so = new Socket()) { so.connect(new InetSocketAddress(ip, port), timeout); return true; }
-        catch (Exception e) { return false; }
-    }
-    // أول بورت SSH مفتوح يكفي (بورت 22 بيرد أول حاجة لو مفتوح)
-    private List<Integer> openPorts(String ip, List<Integer> ports, int timeout) {
-        List<Integer> open = new ArrayList<>();
-        for (int p : ports) { if (tcpUp(ip, p, timeout)) { open.add(p); break; } }
-        return open;
-    }
     // قائمة الباسوردات اللي البرنامج يجربها (الرئيسي + الإضافيين)
     private List<String> passList() {
         List<String> out = new ArrayList<>();
@@ -275,42 +255,29 @@ public class Engine {
     }
 
     private Res sshInner(Res r, String ip, String cmd, String stdin, int timeout) {
-        // اكتشف البورت: اللي اتفكر قبل كده، وإلا دوّر على بورت مفتوح
-        List<Integer> ports;
-        Integer gport = ipPort.get(ip);
-        if (gport != null) { ports = new ArrayList<>(); ports.add(gport); }
-        else {
-            ports = openPorts(ip, portList(), 1200);
-            if (ports.isEmpty()) { ports = new ArrayList<>(); ports.add(cfg.optInt("port", 22)); }
-        }
-        // رتّب الباسوردات: اللي نجح قبل كده الأول
+        // رتّب الباسوردات: اللي نجح قبل كده على الأكسس ده الأول
         List<String> pl = passList();
         String good = ipPass.get(ip);
         if (good != null) { pl.remove(good); pl.add(0, good); }
-        String lastErr = null, lastRaw = null;
-        for (int port : ports) {
-            boolean connFailed = false;
-            for (String pw : pl) {
-                Res rr = sshOne(r, ip, cmd, stdin, timeout, pw, port);
-                if (rr.ok) { ipPort.put(ip, port); ipPass.put(ip, pw); return rr; }
-                String raw = String.valueOf(rr.raw);
-                boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
-                if (authFail) continue;                 // البورت مفتوح بس الباسورد غلط
-                lastErr = rr.err; lastRaw = raw; connFailed = true; break;  // مشكلة اتصال — بورت تاني
-            }
-            if (!connFailed) { r.ok = false; r.err = "اسم المستخدم أو الباسورد غلط (جربت " + pl.size() + " باسورد)"; r.raw = "Auth fail"; return r; }
+        Throwable last = null;
+        for (int pi = 0; pi < pl.size(); pi++) {
+            Res rr = sshOne(r, ip, cmd, stdin, timeout, pl.get(pi));
+            if (rr.ok) { ipPass.put(ip, pl.get(pi)); return rr; }
+            // غلط في الباسورد بس؟ جرّب اللي بعده. أي مشكلة تانية (الأكسس مش بيرد) وقّف
+            String raw = String.valueOf(rr.raw);
+            boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
+            if (!authFail) return rr;
+            last = null;
         }
-        r.ok = false;
-        r.err = lastErr != null ? lastErr : "مش قادر يوصل — البورت مقفول (جربت 22 والبورتات الشائعة)";
-        r.raw = lastRaw != null ? lastRaw : "connect";
+        r.ok = false; r.err = "اسم المستخدم أو الباسورد غلط (جربت " + pl.size() + " باسورد)"; r.raw = "Auth fail";
         return r;
     }
 
-    private Res sshOne(Res r, String ip, String cmd, String stdin, int timeout, String pass, int port) {
+    private Res sshOne(Res r, String ip, String cmd, String stdin, int timeout, String pass) {
         Session s = null; ChannelExec ch = null;
         try {
             JSch j = new JSch();
-            s = j.getSession(cfg.optString("user", "root"), ip, port);
+            s = j.getSession(cfg.optString("user", "root"), ip, cfg.optInt("port", 22));
             if (!pass.isEmpty()) s.setPassword(pass);
             s.setUserInfo(new UI(pass));
             s.setTimeout(timeout);
@@ -364,17 +331,6 @@ public class Engine {
         return out;
     }
 
-    private static final int[] ALT_SSH_PORTS = {2222, 2022, 222, 8022};
-    // بيدوّر على الأكسسات اللي الـ SSH بتاعها على بورت غير 22
-    private List<String> probeAltPorts(List<String> ips, int threads, int timeout) throws Exception {
-        List<Boolean> res = pool(ips, threads, ip -> {
-            for (int p : ALT_SSH_PORTS) if (tcpUp(ip, p, timeout)) return true;
-            return false;
-        });
-        List<String> found = new ArrayList<>();
-        for (int i = 0; i < ips.size(); i++) if (Boolean.TRUE.equals(res.get(i))) found.add(ips.get(i));
-        return found;
-    }
     private List<String> probeAll(List<String> ips, int port, int threads, int timeout) throws Exception {
         List<Boolean> res = pool(ips, threads, ip -> {
             try (Socket so = new Socket()) { so.connect(new InetSocketAddress(ip, port), timeout); return true; }
@@ -435,17 +391,8 @@ public class Engine {
             rest = rest2;
         }
         if (!rest.isEmpty()) {
-            progress("بحث للأجهزة البطيئة (لقيت " + found.size() + ")", rest.size());
-            List<String> f3 = probeAll(rest, port, 80, 5000);
-            found.addAll(f3);
-            Set<String> g3 = new HashSet<>(f3);
-            List<String> rest3 = new ArrayList<>();
-            for (String ip : rest) if (!g3.contains(ip)) rest3.add(ip);
-            rest = rest3;
-        }
-        if (!rest.isEmpty()) {
-            progress("بحث على بورتات SSH تانية (لقيت " + found.size() + ")", rest.size());
-            found.addAll(probeAltPorts(rest, 96, 2500));
+            progress("بحث أخير للأجهزة البطيئة (لقيت " + found.size() + ")", rest.size());
+            found.addAll(probeAll(rest, port, 80, 5000));
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);
