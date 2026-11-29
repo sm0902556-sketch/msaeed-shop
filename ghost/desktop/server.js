@@ -25,6 +25,8 @@ const { spawn } = require('child_process');
 const DEF_RANGES = [15, 16, 17, 18, 20, 30, 35, 40, 50, 60, 70, 80, 90, 100].map(n => '192.168.' + n);
 let cfg = { ranges: DEF_RANGES, from: 2, to: 254, user: 'root', password: '', passwords: [], multi: false, port: 22, pin: '', listen_port: 8091, aps: [] };
 const ipPass = {}; // الباسورد اللي نجح لكل أكسس
+const reachable = new Set(); // أكسسات بتتوصل بشكل مباشر (ممكن نستخدمها كجسر)
+const relayVia = {};          // أكسس مش بيتوصل -> أكسس جسر على نفس الشبكة
 function passList() {
   const out = [];
   if (cfg.multi) {
@@ -69,22 +71,70 @@ function arErr(e) {
   return m;
 }
 
+// اتصال عبر «أكسس جسر» على نفس الشبكة: ندخل الجسر ومنه نفتح نفق للأكسس المقطوع
+function sshRelay(bridgeIp, target, cmd, stdin, timeout, bridgePass) {
+  const port = +cfg.port || 22;
+  return new Promise(resolve => {
+    const b = new Client(); let settled = false;
+    const done = r => { if (settled) return; settled = true; try { b.end(); } catch (e) {} resolve(r); };
+    const t = setTimeout(() => done({ ip: target, ok: false, out: '', err: 'الجسر مارجّعش في الوقت', raw: 'relay timeout', ms: 0 }), timeout + 10000);
+    b.on('error', e => { clearTimeout(t); done({ ip: target, ok: false, out: '', err: 'الجسر: ' + arErr(e), raw: String(e.message || e), ms: 0 }); });
+    b.on('ready', async () => {
+      let pl = passList(); const g = ipPass[target]; if (g !== undefined) pl = [g, ...pl.filter(p => p !== g)];
+      let last = null;
+      for (const pw of pl) {
+        const stream = await new Promise(rs => b.forwardOut('127.0.0.1', 0, target, port, (err, st) => rs(err ? null : st)));
+        if (!stream) { clearTimeout(t); done({ ip: target, ok: false, out: '', err: 'الجسر مقدرش يوصل للأكسس (مقفول/مش موجود)', raw: 'forward fail', ms: 0 }); return; }
+        const r = await sshOne(target, cmd, stdin, timeout, pw, stream);
+        if (r.ok) { clearTimeout(t); ipPass[target] = pw; done(r); return; }
+        last = r;
+        const authFail = /Auth|USERAUTH|All configured/i.test(String(r.raw || ''));
+        if (!authFail) { clearTimeout(t); done(r); return; }
+      }
+      clearTimeout(t); done(last || { ip: target, ok: false, out: '', err: 'فشل عبر الجسر', raw: 'relay', ms: 0 });
+    });
+    b.connect({ host: bridgeIp, port, username: cfg.user || 'root', password: bridgePass || undefined, tryKeyboard: true, readyTimeout: timeout, algorithms: { kex: { append: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'] } } });
+  });
+}
+function pickBridge(target) {
+  for (const b of reachable) if (b !== target && rangeOf(b) === rangeOf(target) && ipPass[b] !== undefined) return b;
+  return null;
+}
 async function sshRun(ip, cmd, stdin, timeout = 12000) {
+  // لو الأكسس ده عارفينله جسر نجح قبل كده، نجرّبه على طول
+  const via = relayVia[ip];
+  if (via && reachable.has(via)) {
+    const r = await sshRelay(via, ip, cmd, stdin, timeout, ipPass[via]);
+    if (r.ok) return r;
+    delete relayVia[ip];
+  }
   let pl = passList();
   const good = ipPass[ip];
   if (good !== undefined) { pl = [good, ...pl.filter(p => p !== good)]; }
   let r;
   for (const pw of pl) {
     r = await sshOne(ip, cmd, stdin, timeout, pw);
-    if (r.ok) { ipPass[ip] = pw; return r; }
+    if (r.ok) { ipPass[ip] = pw; reachable.add(ip); return r; }
     const raw = String(r.raw || '');
     const authFail = /Auth|USERAUTH|All configured authentication/i.test(raw);
-    if (!authFail) return r; // مشكلة مش في الباسورد (الأكسس مش بيرد)
+    if (!authFail) {
+      // الأكسس مش بيرد (timeout) — نجرّب نوصله من خلال أكسس جسر على نفس الشبكة
+      const isTimeout = /ETIMEDOUT|handshake timeout|timed out|not established|EHOSTUNREACH|ENETUNREACH/i.test(raw);
+      if (isTimeout) {
+        const bridge = pickBridge(ip);
+        if (bridge) {
+          const rr = await sshRelay(bridge, ip, cmd, stdin, timeout, ipPass[bridge]);
+          if (rr.ok) { relayVia[ip] = bridge; return rr; }
+          if (!/forward fail|الجسر/.test(String(rr.err || ''))) return rr;
+        }
+      }
+      return r;
+    }
   }
   return { ip, ok: false, out: '', err: 'اسم المستخدم أو الباسورد غلط (جربت ' + pl.length + ' باسورد)', raw: 'Auth fail', ms: 0 };
 }
 
-function sshOne(ip, cmd, stdin, timeout, pass) {
+function sshOne(ip, cmd, stdin, timeout, pass, sock) {
   return new Promise(res => {
     const c = new Client(); let out = '', err = '', done = false;
     const t0 = Date.now(); const fin = e => { if (done) return; done = true; clearTimeout(t); try { c.end(); } catch (x) {} res({ ip, ok: !e, out, err: e ? arErr(e) : err, raw: e ? String(e.message || e) : '', ms: Date.now() - t0 }); };
@@ -98,11 +148,13 @@ function sshOne(ip, cmd, stdin, timeout, pass) {
     c.on('error', e => fin(e));
     c.on('keyboard-interactive', (n, i, l, prompts, f) => f(prompts.map(() => pass || '')));
     try {
-      c.connect({
-        host: ip, port: +cfg.port || 22, username: cfg.user || 'root', password: pass || undefined,
+      const opts = {
+        username: cfg.user || 'root', password: pass || undefined,
         tryKeyboard: true, readyTimeout: timeout,
         algorithms: { kex: { append: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'] } }
-      });
+      };
+      if (sock) opts.sock = sock; else { opts.host = ip; opts.port = +cfg.port || 22; }
+      c.connect(opts);
     } catch (e) { fin(e); }
   });
 }
