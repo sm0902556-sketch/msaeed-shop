@@ -568,7 +568,7 @@ async function updGo() {
     fs.renameSync(tmp, exe);
     setTimeout(() => {
       server.close();
-      spawn('cmd.exe', ['/c', `ping -n 3 127.0.0.1 >nul & start "" "${exe}"`], { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, GH_NO_BROWSER: '1' } }).unref();
+      spawn('cmd.exe', ['/c', `ping -n 6 127.0.0.1 >nul & start "" "${exe}"`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       setTimeout(() => process.exit(0), 300);
     }, 500);
     return { ok: true };
@@ -673,9 +673,13 @@ function openBrowser(url) {
 }
 
 const local = `http://127.0.0.1:${cfg.listen_port}`;
+let listenTries = 0;
 server.on('error', e => {
-  if (e.code === 'EADDRINUSE') { openBrowser(local); setTimeout(() => process.exit(0), 1500); }
-  else { console.error(e); }
+  if (e.code === 'EADDRINUSE') {
+    // البورت لسه مشغول (بعد تحديث مثلاً) — نعيد المحاولة كام مرة قبل ما نفترض إن فيه نسخة شغالة
+    if (++listenTries <= 8) { setTimeout(() => { try { server.close(); } catch (x) {} server.listen(cfg.listen_port, '0.0.0.0'); }, 900); return; }
+    openBrowser(local); setTimeout(() => process.exit(0), 1500);
+  } else { console.error(e); }
 });
 server.listen(cfg.listen_port, '0.0.0.0', () => {
   console.log('==============================================');
