@@ -418,7 +418,7 @@ async function addRange(){let v=$('newRange').value.trim().replace(/\.x$/i,'').r
     const j=await api('config',{config:{ranges:[...CFG.ranges,v]}});if(j.error)return toast(j.error);CFG.ranges=j.config.ranges;$('c_ranges').value=CFG.ranges.join('\n')}
   try{const k='sel_scanChips';const sel=JSON.parse(localStorage.getItem(k)||'[]');if(!sel.includes(v)){sel.push(v);localStorage.setItem(k,JSON.stringify(sel))}}catch(e){}
   $('newRange').value='';chips('scanChips');chips('instChips');toast('اتضاف \u2066'+v+'.x\u2069')}
-async function discRanges(){const btn=$('discRangesBtn');
+async function discRanges(){const btn=$('discRangesBtn');clearOutputs('discRangesRes');
   let j;try{j=await withProgress('discRangesRes',['discRangesBtn'],()=>api('discover_ranges'))}catch(e){return}
   if(j.error)return toast(j.error);
   const list=j.ranges||[];
@@ -461,8 +461,10 @@ async function withProgress(boxId,btns,fn){
 }
 const sec=ms=>{ms=+ms||0;const s=Math.round(ms/1000);return s<60?s+' ثانية':Math.floor(s/60)+' دقيقة'};
 
+function clearOutputs(keep){['scanRes','cdRes','discRangesRes','rbRangesLog'].forEach(id=>{if(id!==keep){const el=$(id);if(el)el.innerHTML=''}})}
 async function doScan(focus,fast){
   const ranges=picked('scanChips');if(!ranges.length)return toast('اختار رينج واحد على الأقل');
+  clearOutputs('scanRes');
   let j;try{j=await withProgress('scanProg',['scanBtn','probBtn','scanFastBtn'],()=>api('scan',{ranges,fast:!!fast}))}catch(e){return}
   if(j.error){$('scanRes').innerHTML=`<div class="card"><div class="diag bad">${esc(j.error)}</div></div>`;return}
   j.ranges=ranges;j.mode=focus===true?'prob':'ghost';LAST=j;renderScan();if(focus===true){const c=$('healthCard');if(c)c.scrollIntoView({behavior:'smooth',block:'start'})}
@@ -604,7 +606,7 @@ async function rebootGhostAps(){const ips=[...new Set(((LAST&&LAST.ghosts)||[]).
   const aps=ips.map(ip=>({ip}));
   if(!confirm('هعمل ريستارت لـ '+aps.length+' أكسس اللي عليهم عملاء معلّقين:\n'+ips.join('  ')+'\n\nالعملاء على الأكسسات دي هيفصلوا والنت هيقف عليهم حوالي دقيقتين، لكن ده بيحل التعليق من جذوره. أكمل؟'))return;
   rebootList(aps,$('rbGhostBtn'),$('rbGhostLog'),'🔁 اتبعت الريستارت للأكسسات المعلّقة');}
-async function rebootAllRanges(){const ranges=((CFG&&CFG.ranges)||[]).slice();if(!ranges.length)return toast('مفيش رينجات متسجلة');
+async function rebootAllRanges(){const ranges=((CFG&&CFG.ranges)||[]).slice();if(!ranges.length)return toast('مفيش رينجات متسجلة');clearOutputs('rbRangesLog');
   if(!confirm('هفحص كل الرينجات ('+ranges.length+' رينج) وبعدها أعمل ريستارت لكل الأكسسات اللي هلاقيها مع بعض.\n\nده ممكن ياخد كذا دقيقة، وكل النت هيقف وقت الريستارت. أكمل؟'))return;
   const btn=$('rbRangesBtn'),t=btn.textContent;
   let j;try{j=await withProgress('rbRangesLog',['rbRangesBtn'],()=>api('scan',{ranges}))}catch(e){return}
@@ -682,7 +684,7 @@ async function apAct(ip,act,btn){
   if(r.error){btn.disabled=false;toast(r.error)}else{logFix(ip,act);}if(!r.error)toast(act==='wifi'?'✅ الواي فاي بيعيد التشغيل على '+ip:'✅ الأكسس '+ip+' بيعمل ريستارت')}
 let CD=null;
 async function clientDiag(){const q=$('cq').value.trim();if(!q)return toast('اكتب الماك أو الـ IP أو اسم الكارت');
-  $('cdRes').innerHTML='';let j;try{j=await withProgress('cdProg',['cdBtn','scanBtn','probBtn'],()=>api('client_diag',{q}))}catch(e){return}
+  clearOutputs('cdRes');$('cdRes').innerHTML='';let j;try{j=await withProgress('cdProg',['cdBtn','scanBtn','probBtn'],()=>api('client_diag',{q}))}catch(e){return}
   CD=j;renderCD()}
 function renderCD(){const j=CD,box=$('cdRes');
   if(j.error&&!j.mac){box.innerHTML=`<div class="diag bad">${esc(j.error)}</div>`+(j.mt&&j.mt.err?`<div class="diag warn">المايكروتك: ${esc(j.mt.err)}</div>`:'');return}
