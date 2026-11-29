@@ -350,7 +350,7 @@ const LK={
   async del(n){if(!isOwner())return 'المدير بس';const e=emailOf(n);if(e===MEM.owner)return 'مينفعش تمسح حساب المدير';
     try{await memEdit(x=>{x.users=x.users.filter(y=>y!==e);x.suspended=x.suspended.filter(y=>y!==e);for(const k in x.names)if(x.names[k]===e)delete x.names[k]});await secDel(e);return ''}catch(err){return fbErr(err)}},
   async pass(n,o,pw){try{const e=emailOf(n);
-      if(CUR&&e===CUR.email){await CUR.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(CUR.email,o));await CUR.updatePassword(pw);await secSet(e,pw);return ''}
+      if(CUR&&e===CUR.email){try{await CUR.updatePassword(pw)}catch(err){if(err&&err.code==='auth/requires-recent-login')return 'عشان الأمان سجّل خروج وادخل تاني، وبعدها غيّر الباسورد على طول';return fbErr(err)}await secSet(e,pw);return ''}
       if(!isOwner())return 'مينفعش تغيّر باسورد حد تاني';
       const ne=await mkAccount(n,pw,true);await memEdit(x=>{const off=x.suspended.includes(e);x.users=x.users.filter(y=>y!==e);x.suspended=x.suspended.filter(y=>y!==e);(off?x.suspended:x.users).push(ne);for(const k in x.names)if(x.names[k]===e)x.names[k]=ne});await secDel(e);await secSet(ne,pw);return ''}
     catch(err){return /wrong-password|invalid-credential|invalid-login/.test(err.code||'')?'الباسورد الحالي غلط':fbErr(err)}},
@@ -391,7 +391,7 @@ async function usersRender(){const box=$('usersCard');if(!box)return;let me={};t
        <div style="height:8px"></div><button class="btn" onclick="uAdd()">إضافة العميل</button></div>`:'')+
    `<div class="row" style="margin-top:10px"><button class="btn ghost" style="color:var(--txt);border-color:var(--line)" onclick="$('chPw').classList.toggle('hide')">تغيير الباسورد بتاعي</button>
       <button class="btn ghost" style="color:var(--bad);border-color:var(--line)" onclick="lkOut()">تسجيل خروج</button></div>
-    <div id="chPw" class="hide" style="margin-top:8px"><label>الباسورد الحالي</label><input id="ak_old" type="password"><label>الباسورد الجديد</label><input id="ak_new" type="password"><label>اكتب الجديد تاني</label><input id="ak_new2" type="password">
+    <div id="chPw" class="hide" style="margin-top:8px"><label>الباسورد الجديد (6 على الأقل)</label><input id="ak_new" type="password"><label>اكتب الجديد تاني</label><input id="ak_new2" type="password">
       <div style="height:10px"></div><button class="btn" onclick="lkChange('${esc(me.name||'')}')">حفظ الباسورد الجديد</button></div>`}
 function uAddForm(){$('uAdd').classList.toggle('hide');setTimeout(()=>$('uN').focus(),50)}
 async function uAdd(){const n=$('uN').value.trim(),p=$('uP').value;const e=await LK.add(n,p);if(e)return toast(e);toast('✅ اتضاف العميل '+n);usersRender()}
@@ -401,8 +401,8 @@ function uPassForm(n){const b=$('up_'+n);b.classList.toggle('hide');if(!b.classL
 async function uPass(n,btn){const p=$('upi_'+n).value.trim();if(p.length<6)return toast('الباسورد لازم يبقى 6 حروف أو أرقام على الأقل');
   btn.disabled=true;btn.textContent='بيتحفظ...';let e;try{e=await LK.pass(n,'',p)}catch(x){e=(x&&x.message)||'حصلت مشكلة'}btn.disabled=false;btn.textContent='حفظ الباسورد';
   if(e)return toast('❌ '+e);toast('✅ اتغيّر باسورد '+n+' — يدخل بالباسورد الجديد');usersRender()}
-async function lkChange(me){const o=$('ak_old').value,n=$('ak_new').value;if(n!==$('ak_new2').value)return toast('الباسورد الجديد مش زي بعض');
-  const e=await LK.pass(me,o,n);if(e)return toast(e);['ak_old','ak_new','ak_new2'].forEach(i=>$(i).value='');toast('✅ الباسورد اتغيّر')}
+async function lkChange(me){const n=$('ak_new').value;if(n.length<6)return toast('الباسورد لازم 6 حروف أو أرقام على الأقل');if(n!==$('ak_new2').value)return toast('الباسورد الجديد مش زي بعض');
+  const e=await LK.pass(me,'',n);if(e)return toast(e);['ak_new','ak_new2'].forEach(i=>$(i).value='');toast('✅ الباسورد اتغيّر')}
 async function lkOut(){await LK.logout();showLock('locked')}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
