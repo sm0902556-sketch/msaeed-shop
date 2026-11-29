@@ -96,9 +96,11 @@ function sshRelay(bridgeIp, target, cmd, stdin, timeout, bridgePass) {
     b.connect({ host: bridgeIp, port, username: cfg.user || 'root', password: bridgePass || undefined, tryKeyboard: true, readyTimeout: timeout, algorithms: { kex: { append: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'] } } });
   });
 }
-function pickBridge(target) {
-  for (const b of reachable) if (b !== target && rangeOf(b) === rangeOf(target) && ipPass[b] !== undefined) return b;
-  return null;
+function pickBridges(target) {
+  // كل الجيران اللي بنوصلهم على نفس الشبكة — نجرّبهم واحد ورا التاني لحد ما واحد يعدّينا
+  const out = [];
+  for (const b of reachable) if (b !== target && rangeOf(b) === rangeOf(target) && ipPass[b] !== undefined) out.push(b);
+  return out;
 }
 async function sshRun(ip, cmd, stdin, timeout = 12000) {
   // لو الأكسس ده عارفينله جسر نجح قبل كده، نجرّبه على طول
@@ -121,11 +123,13 @@ async function sshRun(ip, cmd, stdin, timeout = 12000) {
       // الأكسس مش بيرد (timeout) — نجرّب نوصله من خلال أكسس جسر على نفس الشبكة
       const isTimeout = /ETIMEDOUT|handshake timeout|timed out|not established|EHOSTUNREACH|ENETUNREACH/i.test(raw);
       if (isTimeout) {
-        const bridge = pickBridge(ip);
-        if (bridge) {
+        const bridges = pickBridges(ip);
+        for (const bridge of bridges) {
           const rr = await sshRelay(bridge, ip, cmd, stdin, timeout, ipPass[bridge]);
           if (rr.ok) { relayVia[ip] = bridge; return rr; }
+          // لو الجسر دخل الأكسس بس الباسورد غلط، مفيش فايدة نجرّب جسر تاني
           if (!/forward fail|الجسر/.test(String(rr.err || ''))) return rr;
+          // غير كده (الجسر ده مقدرش يوصله) — نكمّل على الجار اللي بعده
         }
       }
       return r;
