@@ -460,7 +460,7 @@ public class Engine {
         }
         if (!rest.isEmpty()) {
             progress("بحث أخير للأجهزة البطيئة (لقيت " + found.size() + ")", rest.size());
-            found.addAll(probeAll(rest, port, 80, 5000));
+            found.addAll(probeAll(rest, port, 128, 4000));
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);
@@ -583,7 +583,7 @@ public class Engine {
             cfg.put("aps", new JSONArray(l)); save();
         }
         progress("بفحص الأكسسات", targets.size());
-        List<Res> res = pool(targets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
+        List<Res> res = pool(targets, 50, ip -> ssh(ip, SCAN_CMD, null, 10000));
         // إعادة محاولة للأكسسات اللي مردتش: عدد أقل في نفس الوقت ووقت أطول
         List<Integer> retry = new ArrayList<>();
         for (int i = 0; i < res.size(); i++) {
@@ -593,7 +593,7 @@ public class Engine {
         if (!retry.isEmpty()) {
             progress("بعيد المحاولة مع الأكسسات اللي مردتش", retry.size());
             final List<String> tg = targets;
-            List<Res> again = pool(retry, 15, i -> ssh(tg.get(i), SCAN_CMD, null, 20000));
+            List<Res> again = pool(retry, 30, i -> ssh(tg.get(i), SCAN_CMD, null, 14000));
             for (int k = 0; k < retry.size(); k++) if (again.get(k) != null) res.set(retry.get(k), again.get(k));
         }
         List<AP> ok = new ArrayList<>();

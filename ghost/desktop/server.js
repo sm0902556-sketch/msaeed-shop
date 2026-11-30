@@ -9,6 +9,9 @@ const os = require('os');
 const crypto = require('crypto');
 const { exec } = require('child_process');
 const { Client } = require('ssh2');
+// حماية: أي خطأ غير متوقع (زي سوكيت بيقطع لما الشاشة تنام) ما يقفلش البرنامج
+process.on('uncaughtException', e => { try { console.error('uncaught:', e && (e.message || e)); } catch (x) {} });
+process.on('unhandledRejection', e => { try { console.error('unhandled:', e && (e.message || e)); } catch (x) {} });
 const HTML = require('../app/src/main/assets/index.html');
 const INSTALLER = require('../app/src/main/assets/msaeed-ghost-install.sh');
 
@@ -230,18 +233,19 @@ async function discover(ranges, fast) {
   const ips = ipsOf(ranges);
   const port = +cfg.port || 22;
   progress = { busy: true, text: 'بيلف على كل الرينج', done: 0, total: ips.length };
-  const r1 = await pool(ips, 128, ip => probe(ip, port, 1500));
+  // عدد اتصالات كبير عشان كل رينج يخلص في دفعة واحدة تقريباً (البروب مجرد فتح اتصال، رخيص)
+  const r1 = await pool(ips, 256, ip => probe(ip, port, 1500));
   const found = ips.filter((_, i) => r1[i]);
   let rest = ips.filter((_, i) => !r1[i]);
   if (rest.length) {
     progress = { busy: true, text: `البحث التاني (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r2 = await pool(rest, 128, ip => probe(ip, port, 3000));
+    const r2 = await pool(rest, 256, ip => probe(ip, port, 3000));
     found.push(...rest.filter((_, i) => r2[i]));
     rest = rest.filter((_, i) => !r2[i]);
   }
   if (rest.length) {
     progress = { busy: true, text: `بحث أخير للأجهزة البطيئة (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r3 = await pool(rest, 80, ip => probe(ip, port, 5000));
+    const r3 = await pool(rest, 256, ip => probe(ip, port, 4000));
     found.push(...rest.filter((_, i) => r3[i]));
   }
   const all = [...new Set([...found, ...mt, ...prev])].sort(ipSort);
@@ -316,11 +320,11 @@ async function scan(ranges, fast) {
   const targets = [...new Set([...(await discover(ranges, fast)), ...prev])].sort(ipSort);
   cfg.aps = [...new Set([...cfg.aps, ...prev])].sort(ipSort); save();
   progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: targets.length };
-  const res = await pool(targets, 40, ip => sshRun(ip, SCAN_CMD, null, 15000));
+  const res = await pool(targets, 60, ip => sshRun(ip, SCAN_CMD, null, 10000));
   const retry = res.map((r, i) => i).filter(i => !res[i].ok && !/الباسورد/.test(res[i].err));
   if (retry.length) {
     progress = { busy: true, text: 'بعيد المحاولة مع الأكسسات اللي مردتش', done: 0, total: retry.length };
-    const again = await pool(retry, 20, i => sshRun(targets[i], SCAN_CMD, null, 25000));
+    const again = await pool(retry, 40, i => sshRun(targets[i], SCAN_CMD, null, 14000));
     retry.forEach((i, k) => { res[i] = again[k]; });
   }
   const aps = res.map(parseAP);
