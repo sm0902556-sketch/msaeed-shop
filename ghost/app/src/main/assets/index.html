@@ -623,18 +623,31 @@ async function rebootAllRanges(){const ranges=((CFG&&CFG.ranges)||[]).slice();if
   if(!confirm('لقيت '+aps.length+' أكسس في كل الرينجات. هعمل لهم ريستارت كلهم مع بعض دلوقتي. أكمل؟'))return;
   rebootList(aps,$('rbRangesBtn'),$('rbRangesLog'),'🔁 اتبعت الريستارت لكل الرينجات');}
 async function lockV6Ranges(){const ranges=((CFG&&CFG.ranges)||[]).slice();if(!ranges.length)return toast('مفيش رينجات متسجلة');clearOutputs('v6Log');
-  if(!confirm('هلفّ على كل الرينجات ('+ranges.length+' رينج)، أقفل IPv6 على كل أكسس، وبعدها أعمل ريستارت للأجهزة كلها.\n\nده ممكن ياخد شوية، والنت هيقف وقت الريستارت. أكمل؟'))return;
-  let j;try{j=await withProgress('v6Log',['v6Btn'],()=>api('lock_v6',{ranges}))}catch(e){return}
+  // الخطوة 1: فحص — نلاقي الأجهزة اللي فيها IPv6 مفتوح ونعرضها
+  let j;try{j=await withProgress('v6Log',['v6Btn'],()=>api('scan_v6',{ranges}))}catch(e){return}
   if(j.error)return toast(j.error);
-  const r=j.results||[],ok=r.filter(x=>x.ok),bad=r.filter(x=>!x.ok);
-  let h='<div class="diag '+(bad.length?'warn':'ok')+'">🔒 اتقفل IPv6 على '+ok.length+' من '+r.length+' أكسس</div>';
-  if(bad.length){h+='<div class="diag" style="margin-top:6px">أكسسات مقدرتش أقفلها ('+bad.length+'):</div>';
-    for(const x of bad)h+='<div class="apcard" style="margin-top:6px"><b class="ltr">'+esc(x.ip)+'</b> — '+esc(x.err||'مارجعش رد')+'</div>';}
+  const r=j.results||[],on=r.filter(x=>x.ok&&x.v6),off=r.filter(x=>x.ok&&!x.v6),dead=r.filter(x=>!x.ok);
+  const ipn=x=>+x.ip.split('.')[3]||0;on.sort((a,b)=>ipn(a)-ipn(b));
+  let h='<div class="diag '+(on.length?'warn':'ok')+'">فحصت '+r.length+' أكسس — <b>'+on.length+'</b> فيهم IPv6 مفتوح، '+off.length+' مقفول'+(dead.length?'، '+dead.length+' مردّش':'')+'</div>';
+  if(on.length){h+='<div class="diag" style="margin-top:6px">الأجهزة اللي فيها IPv6 مفتوح:</div>';
+    for(const x of on)h+='<div class="apcard" style="margin-top:6px"><b class="ltr">'+esc(x.ip)+'</b>'+(x.host?' — '+esc(x.host):'')+'</div>';}
   h+='<div id="v6RebootLog" style="margin-top:8px"></div>';
   $('v6Log').innerHTML=h;
-  const aps=ok.map(x=>({ip:x.ip}));
-  if(!aps.length)return toast('مفيش أكسس اتقفل عشان أعمله ريستارت');
-  await rebootList(aps,$('v6Btn'),$('v6RebootLog'),'🔁 اتبعت الريستارت بعد قفل IPv6');}
+  if(!on.length)return toast('مفيش أجهزة فيها IPv6 مفتوح 👍');
+  // الخطوة 2: تنفيذ — بعد ما شُفتهم، نقفل ونعمل ريستارت
+  if(!confirm('لقيت '+on.length+' جهاز فيهم IPv6 مفتوح.\n\nأقفل IPv6 عليهم وأعمل لهم ريستارت دلوقتي؟ (النت هيقف لحظة الريستارت)'))return;
+  const ips=on.map(x=>x.ip);
+  let k;try{k=await withProgress('v6RebootLog',['v6Btn'],()=>api('lock_v6',{ranges,ips}))}catch(e){return}
+  if(k.error)return toast(k.error);
+  const lr=k.results||[],lok=lr.filter(x=>x.ok),lbad=lr.filter(x=>!x.ok);
+  let h2='<div class="diag '+(lbad.length?'warn':'ok')+'">🔒 اتقفل IPv6 على '+lok.length+' من '+lr.length+' جهاز</div>';
+  if(lbad.length){h2+='<div class="diag" style="margin-top:6px">مقدرتش أقفل ('+lbad.length+'):</div>';
+    for(const x of lbad)h2+='<div class="apcard" style="margin-top:6px"><b class="ltr">'+esc(x.ip)+'</b> — '+esc(x.err||'مارجعش رد')+'</div>';}
+  h2+='<div id="v6RebootLog2" style="margin-top:8px"></div>';
+  $('v6RebootLog').innerHTML=h2;
+  const aps=lok.map(x=>({ip:x.ip}));
+  if(!aps.length)return toast('مفيش جهاز اتقفل عشان أعمله ريستارت');
+  await rebootList(aps,$('v6Btn'),$('v6RebootLog2'),'🔁 اتبعت الريستارت بعد قفل IPv6');}
 function cinfo(x){const a=[];if(x.cip)a.push('IP: <b class="ltr">'+esc(x.cip)+'</b>');if(x.cuser)a.push('كارت: <b class="ltr">'+esc(x.cuser)+'</b>');if(x.cname)a.push('<span class="ltr">'+esc(x.cname)+'</span>');return a.join(' — ')}
 function fmtUp(sec){sec=+sec||0;if(!sec)return '';const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60);return d?d+' يوم '+h+' ساعة':h?h+' ساعة '+m+' دقيقة':m+' دقيقة'}
 function apProblems(a,ghostN){const p=[];

@@ -179,7 +179,8 @@ public class Engine {
                 case "client_diag": return clientDiag(b.optString("q")).toString();
                 case "mt_fix": return mtFix(b.optString("mac"), b.optJSONArray("ips")).toString();
                 case "install": return new JSONObject().put("results", install(ranges, b.optBoolean("remove"))).toString();
-                case "lock_v6": return new JSONObject().put("results", lockV6(ranges)).toString();
+                case "scan_v6": return new JSONObject().put("results", scanV6(ranges)).toString();
+                case "lock_v6": return new JSONObject().put("results", lockV6(ranges, b.optJSONArray("ips"))).toString();
             }
             return err("not found");
         } finally {
@@ -880,8 +881,42 @@ public class Engine {
         "/etc/init.d/odhcpd stop >/dev/null 2>&1; /etc/init.d/odhcpd disable >/dev/null 2>&1\n" +
         "echo DONE_OK";
 
-    private JSONArray lockV6(List<String> ranges) throws Exception {
+    // أمر يكشف حالة IPv6 على الأكسس
+    private static final String V6_CHECK_CMD =
+        "echo \"H $(uci -q get system.@system[0].hostname 2>/dev/null || cat /proc/sys/kernel/hostname 2>/dev/null)\"\n" +
+        "echo \"A $(ip -6 addr show scope global 2>/dev/null | grep -c inet6)\"\n" +
+        "echo \"D $(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null)\"";
+
+    // الخطوة 1: فحص الرينج ورجوع حالة IPv6 لكل جهاز
+    private JSONArray scanV6(List<String> ranges) throws Exception {
         List<String> targets = discover(ranges, false);
+        progress("بفحص IPv6", targets.size());
+        List<JSONObject> res = pool(targets, 40, ip -> {
+            Res r = ssh(ip, V6_CHECK_CMD, null, 12000);
+            String host = ""; int a = 0; String d = "";
+            if (r.ok) for (String line : r.out.split("\n")) {
+                String[] p = line.trim().split("\\s+");
+                if (p.length >= 1 && p[0].equals("H")) host = line.trim().length() > 2 ? line.trim().substring(2).trim() : "";
+                else if (p.length >= 2 && p[0].equals("A")) try { a = Integer.parseInt(p[1]); } catch (Exception e) {}
+                else if (p.length >= 2 && p[0].equals("D")) d = p[1];
+            }
+            boolean v6 = r.ok && a > 0 && !d.equals("1");
+            String e = r.ok ? "" : (r.err.isEmpty() ? "مارجعش رد" : r.err);
+            if (e.length() > 200) e = e.substring(0, 200);
+            return new JSONObject().put("ip", ip).put("ok", r.ok).put("host", host).put("v6", v6).put("err", e);
+        });
+        JSONArray a = new JSONArray();
+        for (JSONObject o : res) if (o != null) a.put(o);
+        return a;
+    }
+
+    // الخطوة 2: قفل IPv6 على قايمة أجهزة محددة (أو كل الرينج لو مفيش قايمة)
+    private JSONArray lockV6(List<String> ranges, JSONArray ips) throws Exception {
+        List<String> targets;
+        if (ips != null && ips.length() > 0) {
+            targets = new ArrayList<>();
+            for (int i = 0; i < ips.length(); i++) { String s = ips.optString(i, ""); if (IP.matcher(s).matches()) targets.add(s); }
+        } else targets = discover(ranges, false);
         progress("بقفل IPv6", targets.size());
         List<JSONObject> res = pool(targets, 20, ip -> {
             Res r = ssh(ip, LOCK_V6_CMD, null, 20000);

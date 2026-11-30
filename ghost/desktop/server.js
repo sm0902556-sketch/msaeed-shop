@@ -390,8 +390,36 @@ sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1
 /etc/init.d/odhcpd stop >/dev/null 2>&1; /etc/init.d/odhcpd disable >/dev/null 2>&1
 echo DONE_OK`;
 
-async function lockV6(ranges) {
+// أمر يكشف حالة IPv6 على الأكسس: اسم الجهاز + عدد عناوين IPv6 العامة + حالة القفل
+const V6_CHECK_CMD = `
+echo "H $(uci -q get system.@system[0].hostname 2>/dev/null || cat /proc/sys/kernel/hostname 2>/dev/null)"
+echo "A $(ip -6 addr show scope global 2>/dev/null | grep -c inet6)"
+echo "D $(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null)"`;
+
+function parseV6(r) {
+  let host = '', a = 0, d = '';
+  if (r.ok) for (const line of r.out.split('\n')) {
+    const p = line.trim().split(/\s+/);
+    if (p[0] === 'H') host = p.slice(1).join(' ');
+    else if (p[0] === 'A') a = +p[1] || 0;
+    else if (p[0] === 'D') d = p[1] || '';
+  }
+  // IPv6 «مفتوح» يعني فيه عنوان IPv6 عام وقفل النواة مش مفعّل
+  const v6 = r.ok && a > 0 && d !== '1';
+  return { ip: r.ip, ok: r.ok, host, v6, err: r.ok ? '' : (r.err || 'مارجعش رد').slice(0, 200) };
+}
+
+// الخطوة 1: يفحص الرينج ويرجّع الأجهزة اللي فيها IPv6 مفتوح (عشان نعرضها قبل التنفيذ)
+async function scanV6(ranges) {
   const targets = await discover(ranges);
+  progress = { busy: true, text: 'بفحص IPv6', done: 0, total: targets.length };
+  const res = await pool(targets, 40, ip => sshRun(ip, V6_CHECK_CMD, null, 12000));
+  return res.map(parseV6);
+}
+
+// الخطوة 2: يقفل IPv6 على قايمة أجهزة محددة (أو كل الرينج لو مفيش قايمة)
+async function lockV6(ranges, ips) {
+  const targets = (Array.isArray(ips) && ips.length) ? ips.filter(x => reIp.test(x)) : await discover(ranges);
   progress = { busy: true, text: 'بقفل IPv6', done: 0, total: targets.length };
   return pool(targets, 20, async ip => {
     const r = await sshRun(ip, LOCK_V6_CMD, null, 20000);
@@ -704,7 +732,8 @@ const server = http.createServer(async (req, res) => {
     case '/api/client_diag': return guard(res, () => clientDiag(b.q));
     case '/api/mt_fix': return guard(res, () => mtFix(b.mac));
     case '/api/install': return guard(res, async () => ({ results: await install(ranges, !!b.remove) }));
-    case '/api/lock_v6': return guard(res, async () => ({ results: await lockV6(ranges) }));
+    case '/api/scan_v6': return guard(res, async () => ({ results: await scanV6(ranges) }));
+    case '/api/lock_v6': return guard(res, async () => ({ results: await lockV6(ranges, b.ips) }));
   }
   send(res, { error: 'not found' }, 404);
 });
