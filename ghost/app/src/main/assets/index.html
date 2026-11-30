@@ -588,7 +588,13 @@ async function rebootList(aps,btn,log,doneLabel){btn.disabled=true;log.innerHTML
 async function verifyReboot(ips,t0,cd){
   const ranges=[...new Set(ips.map(ip=>ip.split('.').slice(0,3).join('.')))];
   cd.className='diag info';cd.innerHTML='<span class="spin"></span> بعمل فحص تأكيدي عشان أشوف مين رجع...';
-  let j;try{j=await api('scan',{ranges})}catch(e){j=null}
+  let j=null;
+  for(let k=0;k<45;k++){
+    try{j=await api('scan',{ranges})}catch(e){j=null}
+    if(!(j&&j.error&&/شغالة دلوقتي/.test(j.error)))break; // لو فيه عملية لسه شغالة نستنى شوية ونعيد
+    cd.innerHTML='<span class="spin"></span> فيه عملية لسه بتخلص... هعمل الفحص التأكيدي بعدها';
+    await new Promise(r=>setTimeout(r,2000));
+  }
   if(!j||j.error){cd.className='diag warn';cd.innerHTML='⚠️ مقدرتش أعمل الفحص التأكيدي'+(j&&j.error?': '+esc(j.error):'')+'. اعمل فحص بنفسك بعد شوية.';return}
   j.ranges=ranges;j.mode='prob';LAST=j;
   const byIp={};(j.aps||[]).forEach(a=>byIp[a.ip]=a);

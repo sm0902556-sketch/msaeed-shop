@@ -169,8 +169,8 @@ public class Engine {
             }
         }
         if (!busy.compareAndSet(false, true)) return err("فيه عملية شغالة دلوقتي، استنى لما تخلص");
-        KeepAlive.start(ctx);   // يكمّل في الخلفية لو خرجت من البرنامج
         try {
+            try { KeepAlive.start(ctx); } catch (Throwable ke) {}   // يكمّل في الخلفية لو خرجت — ولو فشل مايعلّقش busy
             switch (path) {
                 case "discover": { List<String> f = discover(ranges, false); return new JSONObject().put("found", f.size()).toString(); }
                 case "discover_ranges": return discoverRanges().toString();
@@ -184,7 +184,7 @@ public class Engine {
             return err("not found");
         } finally {
             busy.set(false); pText = ""; pDone.set(0); pTotal.set(0);
-            KeepAlive.stop(ctx);
+            try { KeepAlive.stop(ctx); } catch (Throwable ke) {}
         }
     }
 
