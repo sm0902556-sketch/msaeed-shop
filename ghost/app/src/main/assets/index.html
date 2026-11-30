@@ -164,7 +164,7 @@ html[data-mode=light][data-ui=app] .card{box-shadow:0 4px 18px rgba(0,0,0,.08)}
     <div style="font-size:12px;color:var(--mut);margin-top:4px">السريع للمتابعة بسرعة؛ لو حسيت إنه فوّت أكسس استخدم الشامل.</div>
     <button class="btn big" style="margin-top:8px;background:linear-gradient(135deg,#ffcc80,#ffb74d)" id="probBtn" onclick="doScan(true)">🩺 دوّر على المشاكل</button>
     <button class="btn ghost" id="rbRangesBtn" style="margin-top:8px;color:var(--bad);border-color:var(--line)" onclick="rebootAllRanges()">🔁 رستارت لكل الرينجات</button><div id="rbRangesLog" style="margin-top:8px"></div>
-    <button class="btn ghost" id="v6Btn" style="margin-top:8px" onclick="lockV6Ranges()">🔒 قفل IPv6 في كل الرينجات</button><div id="v6Log" style="margin-top:8px"></div>
+    <button class="btn ghost" id="v6Btn" style="margin-top:8px" onclick="lockV6Ranges()">🔒 قفل IPv6 + ريستارت لكل الرينجات</button><div id="v6Log" style="margin-top:8px"></div>
     <div class="mut" style="font-size:12px;margin-top:8px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
     <div id="scanProg"></div>
   </div>
@@ -617,14 +617,18 @@ async function rebootAllRanges(){const ranges=((CFG&&CFG.ranges)||[]).slice();if
   if(!confirm('لقيت '+aps.length+' أكسس في كل الرينجات. هعمل لهم ريستارت كلهم مع بعض دلوقتي. أكمل؟'))return;
   rebootList(aps,$('rbRangesBtn'),$('rbRangesLog'),'🔁 اتبعت الريستارت لكل الرينجات');}
 async function lockV6Ranges(){const ranges=((CFG&&CFG.ranges)||[]).slice();if(!ranges.length)return toast('مفيش رينجات متسجلة');clearOutputs('v6Log');
-  if(!confirm('هلفّ على كل الرينجات ('+ranges.length+' رينج) وأقفل IPv6 على كل أكسس هلاقيه (فوري وبيفضل بعد الريستارت).\n\nالنت مش هيقف، بس ممكن ياخد شوية. أكمل؟'))return;
+  if(!confirm('هلفّ على كل الرينجات ('+ranges.length+' رينج)، أقفل IPv6 على كل أكسس، وبعدها أعمل ريستارت للأجهزة كلها.\n\nده ممكن ياخد شوية، والنت هيقف وقت الريستارت. أكمل؟'))return;
   let j;try{j=await withProgress('v6Log',['v6Btn'],()=>api('lock_v6',{ranges}))}catch(e){return}
   if(j.error)return toast(j.error);
   const r=j.results||[],ok=r.filter(x=>x.ok),bad=r.filter(x=>!x.ok);
-  let h='<div class="diag '+(bad.length?'warn':'ok')+'">اتقفل IPv6 على '+ok.length+' من '+r.length+' أكسس</div>';
+  let h='<div class="diag '+(bad.length?'warn':'ok')+'">🔒 اتقفل IPv6 على '+ok.length+' من '+r.length+' أكسس</div>';
   if(bad.length){h+='<div class="diag" style="margin-top:6px">أكسسات مقدرتش أقفلها ('+bad.length+'):</div>';
     for(const x of bad)h+='<div class="apcard" style="margin-top:6px"><b class="ltr">'+esc(x.ip)+'</b> — '+esc(x.err||'مارجعش رد')+'</div>';}
-  $('v6Log').innerHTML=h;}
+  h+='<div id="v6RebootLog" style="margin-top:8px"></div>';
+  $('v6Log').innerHTML=h;
+  const aps=ok.map(x=>({ip:x.ip}));
+  if(!aps.length)return toast('مفيش أكسس اتقفل عشان أعمله ريستارت');
+  await rebootList(aps,$('v6Btn'),$('v6RebootLog'),'🔁 اتبعت الريستارت بعد قفل IPv6');}
 function cinfo(x){const a=[];if(x.cip)a.push('IP: <b class="ltr">'+esc(x.cip)+'</b>');if(x.cuser)a.push('كارت: <b class="ltr">'+esc(x.cuser)+'</b>');if(x.cname)a.push('<span class="ltr">'+esc(x.cname)+'</span>');return a.join(' — ')}
 function fmtUp(sec){sec=+sec||0;if(!sec)return '';const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60);return d?d+' يوم '+h+' ساعة':h?h+' ساعة '+m+' دقيقة':m+' دقيقة'}
 function apProblems(a,ghostN){const p=[];
