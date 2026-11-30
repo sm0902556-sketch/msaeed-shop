@@ -179,6 +179,7 @@ public class Engine {
                 case "client_diag": return clientDiag(b.optString("q")).toString();
                 case "mt_fix": return mtFix(b.optString("mac"), b.optJSONArray("ips")).toString();
                 case "install": return new JSONObject().put("results", install(ranges, b.optBoolean("remove"))).toString();
+                case "lock_v6": return new JSONObject().put("results", lockV6(ranges)).toString();
             }
             return err("not found");
         } finally {
@@ -857,6 +858,36 @@ public class Engine {
             Res r = ssh(ip, "sh -s", script, 20000);
             boolean ok = r.ok && r.out.contains("OK");
             String e = ok ? "" : (r.err.isEmpty() ? r.out : r.err);
+            if (e.length() > 200) e = e.substring(0, 200);
+            return new JSONObject().put("ip", ip).put("ok", ok).put("err", e);
+        });
+        JSONArray a = new JSONArray();
+        for (JSONObject o : res) if (o != null) a.put(o);
+        return a;
+    }
+
+    // أمر إيقاف IPv6 على OpenWrt: فوري + دائم بعد الريستارت + يوقف RA/DHCPv6، من غير network reload
+    private static final String LOCK_V6_CMD =
+        "uci -q set dhcp.lan.dhcpv6='disabled' 2>/dev/null\n" +
+        "uci -q set dhcp.lan.ra='disabled' 2>/dev/null\n" +
+        "uci -q set dhcp.lan.ndp='disabled' 2>/dev/null\n" +
+        "uci -q delete network.wan6 2>/dev/null\n" +
+        "uci -q delete network.globals.ula_prefix 2>/dev/null\n" +
+        "uci -q commit dhcp 2>/dev/null; uci -q commit network 2>/dev/null\n" +
+        "printf 'net.ipv6.conf.all.disable_ipv6=1\\nnet.ipv6.conf.default.disable_ipv6=1\\n' > /etc/sysctl.d/99-msaeed-noipv6.conf 2>/dev/null\n" +
+        "sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1\n" +
+        "sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1\n" +
+        "/etc/init.d/odhcpd stop >/dev/null 2>&1; /etc/init.d/odhcpd disable >/dev/null 2>&1\n" +
+        "echo DONE_OK";
+
+    private JSONArray lockV6(List<String> ranges) throws Exception {
+        List<String> targets = discover(ranges, false);
+        progress("بقفل IPv6", targets.size());
+        List<JSONObject> res = pool(targets, 20, ip -> {
+            Res r = ssh(ip, LOCK_V6_CMD, null, 20000);
+            boolean ok = r.ok && r.out.contains("DONE_OK");
+            String e = ok ? "" : (r.err.isEmpty() ? r.out : r.err);
+            if (e.isEmpty()) e = "مارجعش رد";
             if (e.length() > 200) e = e.substring(0, 200);
             return new JSONObject().put("ip", ip).put("ok", ok).put("err", e);
         });

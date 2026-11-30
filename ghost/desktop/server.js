@@ -375,6 +375,31 @@ async function install(ranges, remove) {
   });
 }
 
+// أمر إيقاف IPv6 على OpenWrt: فوري (sysctl -w) + دائم بعد الريستارت (sysctl.d + uci) + يوقف RA/DHCPv6
+// من غير ما يعمل network reload عشان ميقطعش جلسة الـ SSH
+const LOCK_V6_CMD = `
+uci -q set dhcp.lan.dhcpv6='disabled' 2>/dev/null
+uci -q set dhcp.lan.ra='disabled' 2>/dev/null
+uci -q set dhcp.lan.ndp='disabled' 2>/dev/null
+uci -q delete network.wan6 2>/dev/null
+uci -q delete network.globals.ula_prefix 2>/dev/null
+uci -q commit dhcp 2>/dev/null; uci -q commit network 2>/dev/null
+printf 'net.ipv6.conf.all.disable_ipv6=1\\nnet.ipv6.conf.default.disable_ipv6=1\\n' > /etc/sysctl.d/99-msaeed-noipv6.conf 2>/dev/null
+sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1
+sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1
+/etc/init.d/odhcpd stop >/dev/null 2>&1; /etc/init.d/odhcpd disable >/dev/null 2>&1
+echo DONE_OK`;
+
+async function lockV6(ranges) {
+  const targets = await discover(ranges);
+  progress = { busy: true, text: 'بقفل IPv6', done: 0, total: targets.length };
+  return pool(targets, 20, async ip => {
+    const r = await sshRun(ip, LOCK_V6_CMD, null, 20000);
+    const ok = r.ok && /DONE_OK/.test(r.out);
+    return { ip, ok, err: ok ? '' : (r.err || r.out || 'مارجعش رد').slice(0, 200) };
+  });
+}
+
 // ---------- RouterOS API (IP العملاء من المايكروتك) ----------
 function rosClient(host, port, user, pass) {
   return new Promise((resolve, reject) => {
@@ -679,6 +704,7 @@ const server = http.createServer(async (req, res) => {
     case '/api/client_diag': return guard(res, () => clientDiag(b.q));
     case '/api/mt_fix': return guard(res, () => mtFix(b.mac));
     case '/api/install': return guard(res, async () => ({ results: await install(ranges, !!b.remove) }));
+    case '/api/lock_v6': return guard(res, async () => ({ results: await lockV6(ranges) }));
   }
   send(res, { error: 'not found' }, 404);
 });
