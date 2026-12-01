@@ -163,6 +163,7 @@ html[data-mode=light][data-ui=app] .card{box-shadow:0 4px 18px rgba(0,0,0,.08)}
     <button class="btn ghost" id="scanFastBtn" style="margin-top:8px" onclick="doScan(false,true)">⚡ فحص سريع (من المايكروتك بس)</button>
     <div style="font-size:12px;color:var(--mut);margin-top:4px">السريع للمتابعة بسرعة؛ لو حسيت إنه فوّت أكسس استخدم الشامل.</div>
     <button class="btn big" style="margin-top:8px;background:linear-gradient(135deg,#ffcc80,#ffb74d)" id="probBtn" onclick="doScan(true)">🩺 دوّر على المشاكل</button>
+    <button class="btn ghost" id="probFastBtn" style="margin-top:8px" onclick="doScan(true,true)">⚡ دوّر على المشاكل (سريع - من المايكروتك)</button>
     <button class="btn ghost" id="rbRangesBtn" style="margin-top:8px;color:var(--bad);border-color:var(--line)" onclick="rebootAllRanges()">🔁 رستارت لكل الرينجات</button><div id="rbRangesLog" style="margin-top:8px"></div>
     <button class="btn ghost" id="v6Btn" style="margin-top:8px" onclick="lockV6Ranges()">🔒 قفل IPv6 + ريستارت لكل الرينجات</button><div id="v6Log" style="margin-top:8px"></div>
     <div class="mut" style="font-size:12px;margin-top:8px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
@@ -436,6 +437,7 @@ function allChips(id,on){$(id).querySelectorAll('.chip').forEach(c=>c.classList.
 function rngTxt(l){return l.length===1?'\u2066'+l[0]+'.x\u2069':l.length+' رينجات'}
 function updCount(){const a=picked('scanChips'),b=picked('instChips');
   $('scanBtn').textContent=a.length?'🔍 افحص '+rngTxt(a):'اختار رينج الأول';if($('probBtn'))$('probBtn').textContent=a.length?'🩺 دوّر على المشاكل في '+rngTxt(a):'🩺 دوّر على المشاكل';
+  if($('probFastBtn'))$('probFastBtn').textContent=a.length?'⚡ دوّر سريع في '+rngTxt(a)+' (من المايكروتك)':'⚡ دوّر على المشاكل (سريع)';
   $('instBtn').textContent=b.length?'⬇️ تركيب على '+rngTxt(b):'⬇️ تركيب';
   $('remBtn').textContent=b.length?'إزالة من '+rngTxt(b):'إزالة';}
 const picked=id=>[...$(id).querySelectorAll('.chip.on')].map(c=>c.dataset.r);
@@ -466,7 +468,7 @@ function clearOutputs(keep){['scanRes','cdRes','discRangesRes','rbRangesLog','v6
 async function doScan(focus,fast){
   const ranges=picked('scanChips');if(!ranges.length)return toast('اختار رينج واحد على الأقل');
   clearOutputs('scanRes');
-  let j;try{j=await withProgress('scanProg',['scanBtn','probBtn','scanFastBtn'],()=>api('scan',{ranges,fast:!!fast}))}catch(e){return}
+  let j;try{j=await withProgress('scanProg',['scanBtn','probBtn','scanFastBtn','probFastBtn'],()=>api('scan',{ranges,fast:!!fast}))}catch(e){return}
   if(j.error){$('scanRes').innerHTML=`<div class="card"><div class="diag bad">${esc(j.error)}</div></div>`;return}
   j.ranges=ranges;j.mode=focus===true?'prob':'ghost';LAST=j;renderScan();if(focus===true){const c=$('healthCard');if(c)c.scrollIntoView({behavior:'smooth',block:'start'})}
 }
