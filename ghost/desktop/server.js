@@ -110,7 +110,18 @@ function pickBridges(target) {
   if (good && good !== target && out.includes(good)) out = [good, ...out.filter(b => b !== good)];
   return out;
 }
-async function sshRun(ip, cmd, stdin, timeout = 12000) {
+// bridge=true: نستخدم الجسر (أكسس جار على نفس الشبكة) عشان نوصل للأجهزة اللي مالهاش جيت‑واي.
+// بنفعّله في الأوامر بس (ريستارت/قفل/طرد/تركيب) مش في الفحص عشان الفحص يفضل سريع.
+async function sshRun(ip, cmd, stdin, timeout = 12000, bridge = false) {
+  // لو الأكسس ده عارفينله جسر نجح قبل كده، نجرّبه على طول
+  if (bridge) {
+    const via = relayVia[ip];
+    if (via && reachable.has(via)) {
+      const r = await sshRelay(via, ip, cmd, stdin, timeout, ipPass[via]);
+      if (r.ok) return r;
+      delete relayVia[ip];
+    }
+  }
   let pl = passList();
   const good = ipPass[ip];
   if (good !== undefined) { pl = [good, ...pl.filter(p => p !== good)]; }
@@ -120,7 +131,22 @@ async function sshRun(ip, cmd, stdin, timeout = 12000) {
     if (r.ok) { ipPass[ip] = pw; reachable.add(ip); return r; }
     const raw = String(r.raw || '');
     const authFail = /Auth|USERAUTH|All configured authentication/i.test(raw);
-    if (!authFail) return r; // الأكسس مش بيرد — نرجّع على طول من غير بحث عن جسر
+    if (!authFail) {
+      // الأكسس مش بيرد — في الأوامر بس نجرّب نوصله من خلال جار على نفس الشبكة
+      const isTimeout = /ETIMEDOUT|handshake timeout|timed out|not established|EHOSTUNREACH|ENETUNREACH/i.test(raw);
+      if (bridge && isTimeout) {
+        const relayTO = Math.min(timeout, 3000);
+        const bridges = pickBridges(ip);
+        let tried = 0;
+        for (const b of bridges) {
+          if (tried++ >= 3) break;
+          const rr = await sshRelay(b, ip, cmd, stdin, relayTO, ipPass[b]);
+          if (rr.ok) { relayVia[ip] = b; rangeBridge[rangeOf(ip)] = b; return rr; }
+          if (!/forward fail|الجسر/.test(String(rr.err || ''))) return rr;
+        }
+      }
+      return r;
+    }
   }
   return { ip, ok: false, out: '', err: 'اسم المستخدم أو الباسورد غلط (جربت ' + pl.length + ' باسورد)', raw: 'Auth fail', ms: 0 };
 }
@@ -319,7 +345,7 @@ async function kick(items) {
   progress = { busy: true, text: 'بفصل العملاء المعلقين', done: 0, total: items.length };
   return pool(items, 10, async x => {
     const cmd = `ubus call hostapd.${x.iface} del_client '{"addr":"${x.mac}","reason":3,"deauth":true,"ban_time":0}' >/dev/null 2>&1 || iw dev ${x.iface} station del ${x.mac} && echo KICKED`;
-    const r = await sshRun(x.ip, cmd);
+    const r = await sshRun(x.ip, cmd, null, 12000, true);
     return { ip: x.ip, mac: x.mac, ok: r.ok && r.out.includes('KICKED'), err: r.err };
   });
 }
@@ -333,7 +359,7 @@ async function install(ranges, remove) {
   const targets = await discover(ranges);
   progress = { busy: true, text: remove ? 'بشيل السكريبت' : 'بركّب السكريبت', done: 0, total: targets.length };
   return pool(targets, 20, async ip => {
-    const r = await sshRun(ip, 'sh -s', remove ? UNINSTALL : INSTALLER, 20000);
+    const r = await sshRun(ip, 'sh -s', remove ? UNINSTALL : INSTALLER, 20000, true);
     const ok = r.ok && /OK/.test(r.out);
     return { ip, ok, err: ok ? '' : (r.err || r.out).slice(0, 200) };
   });
@@ -386,7 +412,7 @@ async function lockV6(ranges, ips) {
   const targets = (Array.isArray(ips) && ips.length) ? ips.filter(x => reIp.test(x)) : await discover(ranges);
   progress = { busy: true, text: 'بقفل IPv6', done: 0, total: targets.length };
   return pool(targets, 20, async ip => {
-    const r = await sshRun(ip, LOCK_V6_CMD, null, 20000);
+    const r = await sshRun(ip, LOCK_V6_CMD, null, 20000, true);
     const ok = r.ok && /DONE_OK/.test(r.out);
     return { ip, ok, err: ok ? '' : (r.err || r.out || 'مارجعش رد').slice(0, 200) };
   });
@@ -556,11 +582,11 @@ async function diag(ip) {
   if (!b.banner) { st(false, 'البورت مفتوح بس مارجّعش أي رد SSH خلال 8 ثواني. غالباً الجهاز مش أوبن ورت، أو الـ SSH بتاعه واقف.'); return { ip, steps }; }
   if (!b.banner.startsWith('SSH-')) { st(false, 'الجهاز رد بحاجة مش SSH: ' + b.banner); return { ip, steps }; }
   st(true, `رد بـ ${b.banner} (${b.ms} ms)`);
-  const r = await sshRun(ip, 'echo LOGIN_OK; cat /etc/openwrt_release 2>/dev/null | grep DISTRIB_DESCRIPTION; uname -m', null, 40000);
+  const r = await sshRun(ip, 'echo LOGIN_OK; cat /etc/openwrt_release 2>/dev/null | grep DISTRIB_DESCRIPTION; uname -m', null, 40000, true);
   if (!r.ok) { st(false, `${r.err} (${r.ms / 1000} ثانية)`); st(false, 'التفاصيل: ' + r.raw); return { ip, steps }; }
   st(true, `دخلت ونفذت أمر في ${r.ms / 1000} ثانية`);
   const info = r.out.replace('LOGIN_OK', '').trim().split('\n').join(' — '); if (info) st(true, info);
-  const sc = await sshRun(ip, SCAN_CMD, null, 40000);
+  const sc = await sshRun(ip, SCAN_CMD, null, 40000, true);
   st(sc.ok, sc.ok ? `أمر الفحص خلص في ${sc.ms / 1000} ثانية` : `أمر الفحص: ${sc.err} (${sc.ms / 1000} ثانية)`);
   return { ip, steps };
 }
@@ -685,7 +711,7 @@ const server = http.createServer(async (req, res) => {
       const d = Math.max(1, Math.min(120, parseInt(b.delay) || 1)); // تأخير بالثواني قبل التنفيذ
       const cmd = act === 'wifi' || act === 'reboot' ? delayedCmd(d, act) : null;
       if (!cmd) return send(res, { error: 'أمر غير معروف' });
-      const r = await sshRun(ip, cmd, null, 30000);
+      const r = await sshRun(ip, cmd, null, 30000, true);
       return send(res, r.ok && r.out.includes('DONE_OK') ? { ok: true } : { error: r.err || 'مارجعش رد' });
     }
     case '/api/diag': return send(res, await diag(String(b.ip || '')));

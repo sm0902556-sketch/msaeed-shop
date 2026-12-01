@@ -145,7 +145,7 @@ public class Engine {
                         + "else (trap '' HUP INT TERM; " + job + ") >/dev/null 2>&1 </dev/null & fi; echo DONE_OK";
                 }
                 if (cmd == null) return err("أمر غير معروف");
-                Res r = ssh(ip, cmd, null, 30000);
+                Res r = ssh(ip, cmd, null, 30000, true);
                 return (r.ok && r.out.contains("DONE_OK")) ? "{\"ok\":true}" : err(r.err.isEmpty() ? "مارجعش رد" : r.err);
             }
             case "mt_test": {
@@ -264,12 +264,25 @@ public class Engine {
     static class Res { String ip, out = "", err = "", raw = ""; boolean ok; long ms; }
 
     private Res ssh(String ip, String cmd, String stdin, int timeout) {
+        return ssh(ip, cmd, stdin, timeout, false);
+    }
+    // bridge=true: نستخدم الجسر للأجهزة اللي مالهاش جيت‑واي. نفعّله في الأوامر بس مش في الفحص.
+    private Res ssh(String ip, String cmd, String stdin, int timeout, boolean bridge) {
         Res r = new Res(); r.ip = ip;
         long t0 = System.currentTimeMillis();
-        try { return sshInner(r, ip, cmd, stdin, timeout); } finally { r.ms = System.currentTimeMillis() - t0; }
+        try { return sshInner(r, ip, cmd, stdin, timeout, bridge); } finally { r.ms = System.currentTimeMillis() - t0; }
     }
 
-    private Res sshInner(Res r, String ip, String cmd, String stdin, int timeout) {
+    private Res sshInner(Res r, String ip, String cmd, String stdin, int timeout, boolean bridge) {
+        // جسر معروف نجح قبل كده (للأوامر بس)
+        if (bridge) {
+            String via = relayVia.get(ip);
+            if (via != null && reachable.contains(via)) {
+                Res rr = sshRelay(r, via, ip, cmd, stdin, timeout);
+                if (rr.ok) return rr;
+                relayVia.remove(ip);
+            }
+        }
         List<String> pl = passList();
         String good = ipPass.get(ip);
         if (good != null) { pl.remove(good); pl.add(0, good); }
@@ -278,7 +291,23 @@ public class Engine {
             if (rr.ok) { ipPass.put(ip, pl.get(pi)); reachable.add(ip); return rr; }
             String raw = String.valueOf(rr.raw);
             boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
-            if (!authFail) return rr; // الأكسس مش بيرد — نرجّع على طول من غير بحث عن جسر
+            if (!authFail) {
+                // الأكسس مش بيرد — في الأوامر بس نجرّب نوصله من خلال جار على نفس الشبكة
+                String low = raw.toLowerCase();
+                boolean isTimeout = (raw.contains("not established") || low.contains("timeout") || raw.contains("ETIMEDOUT") || raw.contains("EHOSTUNREACH")) && !low.contains("refused");
+                if (bridge && isTimeout) {
+                    int relayTO = Math.min(timeout, 3000);
+                    int tried = 0;
+                    for (String b : pickBridges(ip)) {
+                        if (tried++ >= 3) break;
+                        Res rb = sshRelay(r, b, ip, cmd, stdin, relayTO);
+                        if (rb.ok) { relayVia.put(ip, b); rangeBridge.put(rangeOf(ip), b); return rb; }
+                        String rbraw = String.valueOf(rb.raw);
+                        if (rbraw.contains("USERAUTH") || rbraw.contains("Auth fail")) return rb;
+                    }
+                }
+                return rr;
+            }
         }
         r.ok = false; r.err = "اسم المستخدم أو الباسورد غلط (جربت " + pl.size() + " باسورد)"; r.raw = "Auth fail";
         return r;
@@ -760,11 +789,11 @@ public class Engine {
         } catch (Exception e) {
             st.put(step(false, "بورت " + port + " مش بيرد (" + e.getMessage() + ")")); return o;
         }
-        Res r = ssh(ip, "echo LOGIN_OK; cat /etc/openwrt_release 2>/dev/null | grep DISTRIB_DESCRIPTION; uname -m", null, 40000);
+        Res r = ssh(ip, "echo LOGIN_OK; cat /etc/openwrt_release 2>/dev/null | grep DISTRIB_DESCRIPTION; uname -m", null, 40000, true);
         if (!r.ok) { st.put(step(false, r.err + " (" + (r.ms / 1000.0) + " ثانية)")); st.put(step(false, "التفاصيل: " + r.raw)); return o; }
         st.put(step(true, "دخلت ونفذت أمر في " + (r.ms / 1000.0) + " ثانية"));
         String info = r.out.replace("LOGIN_OK", "").trim().replace("\n", " — "); if (!info.isEmpty()) st.put(step(true, info));
-        Res sc = ssh(ip, SCAN_CMD, null, 40000);
+        Res sc = ssh(ip, SCAN_CMD, null, 40000, true);
         if (sc.ok) st.put(step(true, "أمر الفحص خلص في " + (sc.ms / 1000.0) + " ثانية"));
         else st.put(step(false, "أمر الفحص: " + sc.err + " (" + (sc.ms / 1000.0) + " ثانية)"));
         return o;
@@ -783,7 +812,7 @@ public class Engine {
         List<JSONObject> res = pool(l, 10, x -> {
             String ifc = x.getString("iface"), mac = x.getString("mac");
             String cmd = "ubus call hostapd." + ifc + " del_client '{\"addr\":\"" + mac + "\",\"reason\":3,\"deauth\":true,\"ban_time\":0}' >/dev/null 2>&1 || iw dev " + ifc + " station del " + mac + " && echo KICKED";
-            Res r = ssh(x.getString("ip"), cmd, null, 12000);
+            Res r = ssh(x.getString("ip"), cmd, null, 12000, true);
             return new JSONObject().put("ip", x.getString("ip")).put("mac", mac).put("ok", r.ok && r.out.contains("KICKED")).put("err", r.err);
         });
         JSONArray a = new JSONArray();
@@ -811,7 +840,7 @@ public class Engine {
         List<String> targets = discover(ranges, false);
         progress(remove ? "بشيل السكريبت" : "بركّب السكريبت", targets.size());
         List<JSONObject> res = pool(targets, 20, ip -> {
-            Res r = ssh(ip, "sh -s", script, 20000);
+            Res r = ssh(ip, "sh -s", script, 20000, true);
             boolean ok = r.ok && r.out.contains("OK");
             String e = ok ? "" : (r.err.isEmpty() ? r.out : r.err);
             if (e.length() > 200) e = e.substring(0, 200);
@@ -874,7 +903,7 @@ public class Engine {
         } else targets = discover(ranges, false);
         progress("بقفل IPv6", targets.size());
         List<JSONObject> res = pool(targets, 20, ip -> {
-            Res r = ssh(ip, LOCK_V6_CMD, null, 20000);
+            Res r = ssh(ip, LOCK_V6_CMD, null, 20000, true);
             boolean ok = r.ok && r.out.contains("DONE_OK");
             String e = ok ? "" : (r.err.isEmpty() ? r.out : r.err);
             if (e.isEmpty()) e = "مارجعش رد";
