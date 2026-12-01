@@ -443,7 +443,7 @@ public class Engine {
             for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
             return saveFound(ranges, new ArrayList<>(merged));
         }
-        // الفحص الشامل: يلف على كل الرينج (3 لفّات، الأخيرة للأجهزة البطيئة) + Neighbors + اللي اتفكر
+        // الفحص الشامل: يلف على كل الرينج (لفّتين، التانية للأجهزة الأبطأ) + Neighbors + اللي اتفكر
         final List<String> ips = ipsOf(ranges);
         final int port = cfg.optInt("port", 22);
         progress("بيلف على كل الرينج", ips.size());

@@ -229,7 +229,7 @@ async function discover(ranges, fast) {
     save();
     return all;
   }
-  // الفحص الشامل: يلف على كل الرينج (3 لفّات، الأخيرة للأجهزة البطيئة) + المايكروتك + اللي اتفكر
+  // الفحص الشامل: يلف على كل الرينج (لفّتين، التانية للأجهزة الأبطأ) + المايكروتك + اللي اتفكر
   const ips = ipsOf(ranges);
   const port = +cfg.port || 22;
   progress = { busy: true, text: 'بيلف على كل الرينج', done: 0, total: ips.length };
