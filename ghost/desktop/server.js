@@ -132,11 +132,11 @@ async function sshRun(ip, cmd, stdin, timeout = 12000) {
       const isTimeout = /ETIMEDOUT|handshake timeout|timed out|not established|EHOSTUNREACH|ENETUNREACH/i.test(raw);
       if (isTimeout) {
         // مهلة قصيرة للجسر: لو الجار على نفس السيجمنت بيوصل بسرعة، وإلا نعدّي للي بعده
-        const relayTO = Math.min(timeout, 5000);
+        const relayTO = Math.min(timeout, 3000);
         const bridges = pickBridges(ip);
         let tried = 0;
         for (const bridge of bridges) {
-          if (tried++ >= 6) break; // ما نضيّعش وقت على كل الجيران
+          if (tried++ >= 3) break; // ما نضيّعش وقت على كل الجيران
           const rr = await sshRelay(bridge, ip, cmd, stdin, relayTO, ipPass[bridge]);
           if (rr.ok) { relayVia[ip] = bridge; rangeBridge[rangeOf(ip)] = bridge; return rr; }
           // لو الجسر دخل الأكسس بس الباسورد غلط، مفيش فايدة نجرّب جسر تاني
@@ -316,12 +316,6 @@ async function scan(ranges, fast) {
   cfg.aps = [...new Set([...cfg.aps, ...prev])].sort(ipSort); save();
   progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: targets.length };
   const res = await pool(targets, 60, ip => sshRun(ip, SCAN_CMD, null, 10000));
-  const retry = res.map((r, i) => i).filter(i => !res[i].ok && !/الباسورد/.test(res[i].err));
-  if (retry.length) {
-    progress = { busy: true, text: 'بعيد المحاولة مع الأكسسات اللي مردتش', done: 0, total: retry.length };
-    const again = await pool(retry, 40, i => sshRun(targets[i], SCAN_CMD, null, 14000));
-    retry.forEach((i, k) => { res[i] = again[k]; });
-  }
   const aps = res.map(parseAP);
   const ok = aps.filter(a => a.ok);
   const an = analyze(ok);

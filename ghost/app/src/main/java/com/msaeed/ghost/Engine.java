@@ -290,10 +290,10 @@ public class Engine {
                 String low = raw.toLowerCase();
                 boolean isTimeout = (raw.contains("not established") || low.contains("timeout") || raw.contains("ETIMEDOUT") || raw.contains("EHOSTUNREACH")) && !low.contains("refused");
                 if (isTimeout) {
-                    int relayTO = Math.min(timeout, 5000); // مهلة قصيرة للجسر
+                    int relayTO = Math.min(timeout, 3000); // مهلة قصيرة للجسر
                     int tried = 0;
                     for (String bridge : pickBridges(ip)) {
-                        if (tried++ >= 6) break; // ما نضيّعش وقت على كل الجيران
+                        if (tried++ >= 3) break; // ما نضيّعش وقت على كل الجيران
                         Res rb = sshRelay(r, bridge, ip, cmd, stdin, relayTO);
                         if (rb.ok) { relayVia.put(ip, bridge); rangeBridge.put(rangeOf(ip), bridge); return rb; }
                         String rbraw = String.valueOf(rb.raw);
@@ -578,18 +578,6 @@ public class Engine {
         }
         progress("بفحص الأكسسات", targets.size());
         List<Res> res = pool(targets, 50, ip -> ssh(ip, SCAN_CMD, null, 10000));
-        // إعادة محاولة للأكسسات اللي مردتش: عدد أقل في نفس الوقت ووقت أطول
-        List<Integer> retry = new ArrayList<>();
-        for (int i = 0; i < res.size(); i++) {
-            Res x = res.get(i);
-            if (x == null || (!x.ok && !x.err.contains("الباسورد"))) retry.add(i);
-        }
-        if (!retry.isEmpty()) {
-            progress("بعيد المحاولة مع الأكسسات اللي مردتش", retry.size());
-            final List<String> tg = targets;
-            List<Res> again = pool(retry, 30, i -> ssh(tg.get(i), SCAN_CMD, null, 14000));
-            for (int k = 0; k < retry.size(); k++) if (again.get(k) != null) res.set(retry.get(k), again.get(k));
-        }
         List<AP> ok = new ArrayList<>();
         JSONArray failed = new JSONArray(), apList = new JSONArray();
         int installed = 0;
