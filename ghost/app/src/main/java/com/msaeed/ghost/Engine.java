@@ -270,13 +270,6 @@ public class Engine {
     }
 
     private Res sshInner(Res r, String ip, String cmd, String stdin, int timeout) {
-        // جسر معروف نجح قبل كده؟
-        String via = relayVia.get(ip);
-        if (via != null && reachable.contains(via)) {
-            Res rr = sshRelay(r, via, ip, cmd, stdin, timeout);
-            if (rr.ok) return rr;
-            relayVia.remove(ip);
-        }
         List<String> pl = passList();
         String good = ipPass.get(ip);
         if (good != null) { pl.remove(good); pl.add(0, good); }
@@ -285,25 +278,7 @@ public class Engine {
             if (rr.ok) { ipPass.put(ip, pl.get(pi)); reachable.add(ip); return rr; }
             String raw = String.valueOf(rr.raw);
             boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
-            if (!authFail) {
-                // الأكسس مش بيرد (timeout) — نجرّب نوصله من خلال أكسس جسر على نفس الشبكة
-                String low = raw.toLowerCase();
-                boolean isTimeout = (raw.contains("not established") || low.contains("timeout") || raw.contains("ETIMEDOUT") || raw.contains("EHOSTUNREACH")) && !low.contains("refused");
-                if (isTimeout) {
-                    int relayTO = Math.min(timeout, 3000); // مهلة قصيرة للجسر
-                    int tried = 0;
-                    for (String bridge : pickBridges(ip)) {
-                        if (tried++ >= 3) break; // ما نضيّعش وقت على كل الجيران
-                        Res rb = sshRelay(r, bridge, ip, cmd, stdin, relayTO);
-                        if (rb.ok) { relayVia.put(ip, bridge); rangeBridge.put(rangeOf(ip), bridge); return rb; }
-                        String rbraw = String.valueOf(rb.raw);
-                        // الجسر وصل الأكسس بس الباسورد غلط — مفيش فايدة من جسر تاني
-                        if (rbraw.contains("USERAUTH") || rbraw.contains("Auth fail")) return rb;
-                        // غير كده الجسر ده مقدرش يوصله — نكمّل على الجار اللي بعده
-                    }
-                }
-                return rr;
-            }
+            if (!authFail) return rr; // الأكسس مش بيرد — نرجّع على طول من غير بحث عن جسر
         }
         r.ok = false; r.err = "اسم المستخدم أو الباسورد غلط (جربت " + pl.size() + " باسورد)"; r.raw = "Auth fail";
         return r;

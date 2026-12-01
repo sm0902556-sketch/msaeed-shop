@@ -111,13 +111,6 @@ function pickBridges(target) {
   return out;
 }
 async function sshRun(ip, cmd, stdin, timeout = 12000) {
-  // لو الأكسس ده عارفينله جسر نجح قبل كده، نجرّبه على طول
-  const via = relayVia[ip];
-  if (via && reachable.has(via)) {
-    const r = await sshRelay(via, ip, cmd, stdin, timeout, ipPass[via]);
-    if (r.ok) return r;
-    delete relayVia[ip];
-  }
   let pl = passList();
   const good = ipPass[ip];
   if (good !== undefined) { pl = [good, ...pl.filter(p => p !== good)]; }
@@ -127,25 +120,7 @@ async function sshRun(ip, cmd, stdin, timeout = 12000) {
     if (r.ok) { ipPass[ip] = pw; reachable.add(ip); return r; }
     const raw = String(r.raw || '');
     const authFail = /Auth|USERAUTH|All configured authentication/i.test(raw);
-    if (!authFail) {
-      // الأكسس مش بيرد (timeout) — نجرّب نوصله من خلال أكسس جسر على نفس الشبكة
-      const isTimeout = /ETIMEDOUT|handshake timeout|timed out|not established|EHOSTUNREACH|ENETUNREACH/i.test(raw);
-      if (isTimeout) {
-        // مهلة قصيرة للجسر: لو الجار على نفس السيجمنت بيوصل بسرعة، وإلا نعدّي للي بعده
-        const relayTO = Math.min(timeout, 3000);
-        const bridges = pickBridges(ip);
-        let tried = 0;
-        for (const bridge of bridges) {
-          if (tried++ >= 3) break; // ما نضيّعش وقت على كل الجيران
-          const rr = await sshRelay(bridge, ip, cmd, stdin, relayTO, ipPass[bridge]);
-          if (rr.ok) { relayVia[ip] = bridge; rangeBridge[rangeOf(ip)] = bridge; return rr; }
-          // لو الجسر دخل الأكسس بس الباسورد غلط، مفيش فايدة نجرّب جسر تاني
-          if (!/forward fail|الجسر/.test(String(rr.err || ''))) return rr;
-          // غير كده (الجسر ده مقدرش يوصله) — نكمّل على الجار اللي بعده
-        }
-      }
-      return r;
-    }
+    if (!authFail) return r; // الأكسس مش بيرد — نرجّع على طول من غير بحث عن جسر
   }
   return { ip, ok: false, out: '', err: 'اسم المستخدم أو الباسورد غلط (جربت ' + pl.length + ' باسورد)', raw: 'Auth fail', ms: 0 };
 }
