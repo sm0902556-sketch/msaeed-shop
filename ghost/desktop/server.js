@@ -234,19 +234,14 @@ async function discover(ranges, fast) {
   const port = +cfg.port || 22;
   progress = { busy: true, text: 'بيلف على كل الرينج', done: 0, total: ips.length };
   // عدد اتصالات كبير عشان كل رينج يخلص في دفعة واحدة تقريباً (البروب مجرد فتح اتصال، رخيص)
-  const r1 = await pool(ips, 256, ip => probe(ip, port, 1500));
+  // لفّتين بس (مش 3) عشان الوقت: الأولى سريعة، والتانية بمهلة أطول للأجهزة الأبطأ
+  const r1 = await pool(ips, 256, ip => probe(ip, port, 2000));
   const found = ips.filter((_, i) => r1[i]);
   let rest = ips.filter((_, i) => !r1[i]);
   if (rest.length) {
-    progress = { busy: true, text: `البحث التاني (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r2 = await pool(rest, 256, ip => probe(ip, port, 3000));
+    progress = { busy: true, text: `بحث تاني للأجهزة الأبطأ (لقيت ${found.length})`, done: 0, total: rest.length };
+    const r2 = await pool(rest, 256, ip => probe(ip, port, 4000));
     found.push(...rest.filter((_, i) => r2[i]));
-    rest = rest.filter((_, i) => !r2[i]);
-  }
-  if (rest.length) {
-    progress = { busy: true, text: `بحث أخير للأجهزة البطيئة (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r3 = await pool(rest, 256, ip => probe(ip, port, 4000));
-    found.push(...rest.filter((_, i) => r3[i]));
   }
   const all = [...new Set([...found, ...mt, ...prev])].sort(ipSort);
   cfg.aps = cfg.aps.filter(ip => !set.has(rangeOf(ip))).concat(all).sort(ipSort);

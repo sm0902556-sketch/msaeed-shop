@@ -447,21 +447,13 @@ public class Engine {
         final List<String> ips = ipsOf(ranges);
         final int port = cfg.optInt("port", 22);
         progress("بيلف على كل الرينج", ips.size());
-        List<String> found = probeAll(ips, port, 128, 1500);
+        // لفّتين بس (مش 3) عشان الوقت
+        List<String> found = probeAll(ips, port, 128, 2000);
         Set<String> got = new HashSet<>(found);
         List<String> rest = new ArrayList<>();
         for (String ip : ips) if (!got.contains(ip)) rest.add(ip);
         if (!rest.isEmpty()) {
-            progress("البحث التاني (لقيت " + found.size() + ")", rest.size());
-            List<String> f2 = probeAll(rest, port, 128, 3000);
-            found.addAll(f2);
-            Set<String> g2 = new HashSet<>(f2);
-            List<String> rest2 = new ArrayList<>();
-            for (String ip : rest) if (!g2.contains(ip)) rest2.add(ip);
-            rest = rest2;
-        }
-        if (!rest.isEmpty()) {
-            progress("بحث أخير للأجهزة البطيئة (لقيت " + found.size() + ")", rest.size());
+            progress("بحث تاني للأجهزة الأبطأ (لقيت " + found.size() + ")", rest.size());
             found.addAll(probeAll(rest, port, 128, 4000));
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
