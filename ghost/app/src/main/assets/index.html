@@ -594,8 +594,11 @@ async function verifyReboot(ips,t0,cd){
   for(let k=0;k<45;k++){
     try{j=await api('scan',{ranges})}catch(e){j=null}
     if(!(j&&j.error&&/شغالة دلوقتي/.test(j.error)))break; // لو فيه عملية لسه شغالة نستنى شوية ونعيد
-    cd.innerHTML='<span class="spin"></span> فيه عملية لسه بتخلص... هعمل الفحص التأكيدي بعدها';
-    await new Promise(r=>setTimeout(r,2000));
+    // نعرض العملية الشغّالة وتقدّمها بدل رسالة عامة
+    let p;try{p=await api('progress')}catch(e){p=null}
+    const prog=(p&&p.busy)?`${esc(p.text||'عملية شغّالة')}${p.total?` — ${p.done} من ${p.total}`:''}`:'عملية لسه بتخلص';
+    cd.innerHTML='<span class="spin"></span> '+prog+'... هعمل الفحص التأكيدي بعدها';
+    await new Promise(r=>setTimeout(r,1200));
   }
   if(!j||j.error){cd.className='diag warn';cd.innerHTML='⚠️ مقدرتش أعمل الفحص التأكيدي'+(j&&j.error?': '+esc(j.error):'')+'. اعمل فحص بنفسك بعد شوية.';return}
   j.ranges=ranges;j.mode='prob';LAST=j;
