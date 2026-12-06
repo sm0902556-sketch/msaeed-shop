@@ -429,7 +429,7 @@ function startSync(){before=clone(S);setSync();
    shadow[k]=JSON.stringify(d);const o=S[c].find(x=>x.id===id);if(o){Object.keys(o).forEach(x=>{if(!(x in d))delete o[x]});Object.assign(o,d)}else S[c].push(d)});
   pendingW=snap.metadata.hasPendingWrites;afterSnap()};
  COLLS.forEach(c=>unsubs.push(db.collection(c).onSnapshot({includeMetadataChanges:true},s=>apply(c,s),e=>syncErr(e))));
- unsubs.push(db.doc('meta/settings').onSnapshot(d=>{if(d.metadata.fromCache&&!d.exists&&!setRemote)return;setRemote=true;if(d.exists){Object.assign(S.settings,d.data());shadow['meta/settings']=JSON.stringify(d.data())}afterSnap()},e=>syncErr(e)));
+ unsubs.push(db.doc('meta/settings').onSnapshot(d=>{if(d.metadata.fromCache&&!d.exists&&!setRemote)return;const first=!setRemote;setRemote=true;if(d.exists){const r=d.data();Object.assign(S.settings,r);shadowSet=clone(r)}else shadowSet={};afterSnap();if(first)save()},e=>syncErr(e)));
  unsubs.push(db.collection('log').orderBy('t','desc').limit(3000).onSnapshot(snap=>{base.log=1;const L=snap.docs.map(d=>d.data()).reverse();L.forEach(e=>shadow['log/'+e.id]=1);
   const loc=(S.log||[]).filter(e=>!shadow['log/'+e.id]);S.log=L.concat(cloudOn?loc:[]).sort((a,b)=>a.t<b.t?-1:1);afterSnap()},e=>syncErr(e)))}
 function syncErr(e){console.error(e);if(e&&e.code==='permission-denied'&&cur){onUser(cur);return}const el=$('#syncLbl');if(el){el.hidden=false;el.textContent='🔴 مشكلة في المزامنة: '+((e&&e.code)||'')}}
@@ -442,7 +442,7 @@ let saving=false,again=false;
 async function cloudSave(){if(!cloudOn||!db||!cur)return;if(saving){again=true;return}saving=true;
  try{const ops=[];COLLS.forEach(c=>{const ids={};S[c].forEach(o=>{if(!o.id)return;ids[o.id]=1;const j=JSON.stringify(o);if(shadow[c+'/'+o.id]!==j){shadow[c+'/'+o.id]=j;ops.push(b=>b.set(db.collection(c).doc(o.id),clone(o)))}});
    Object.keys(shadow).forEach(k=>{const[cc,id]=k.split('/');if(cc===c&&!ids[id]){delete shadow[k];ops.push(b=>b.delete(db.collection(c).doc(id)))}})});
-  const sj=JSON.stringify(sharedSet());if(shadow['meta/settings']!==sj){shadow['meta/settings']=sj;ops.push(b=>b.set(db.doc('meta/settings'),sharedSet()))}
+  if(setRemote){const sh=sharedSet(),upd={};let n=0;const keys=new Set(Object.keys(sh).concat(Object.keys(shadowSet)));keys.forEach(k=>{const a=JSON.stringify(sh[k]),b2=JSON.stringify(shadowSet[k]);if(a!==b2){upd[k]=sh[k]===undefined?firebase.firestore.FieldValue.delete():clone(sh[k]);shadowSet[k]=sh[k]===undefined?undefined:clone(sh[k]);if(sh[k]===undefined)delete shadowSet[k];n++}});if(n)ops.push(b=>b.set(db.doc('meta/settings'),upd,{merge:true}))}
   (S.log||[]).forEach(e=>{if(!shadow['log/'+e.id]){shadow['log/'+e.id]=1;ops.push(b=>b.set(db.collection('log').doc(e.id),clone(e)))}});
   for(let i=0;i<ops.length;i+=400){const b=db.batch();ops.slice(i,i+400).forEach(f=>f(b));inflight++;b.commit().then(()=>{inflight--;setSync()},e=>{inflight--;syncErr(e);toast('التعديل متحفظش على السيرفر: '+(e.code||''))})}
   if(ops.length)setSync()}finally{saving=false;if(again){again=false;cloudSave()}}}
@@ -478,6 +478,7 @@ function fChPw(){modal('تغيير الباسورد',F('op','الباسورد ا
  cur.reauthenticateWithCredential(cred).then(()=>cur.updatePassword(np)).then(()=>{close();toast('الباسورد اتغير')}).catch(e=>{$('#pwErr').textContent=authErr(e);btn.disabled=false});return false},'تغيير')}
 
 /* ===== نسخ احتياطي تلقائي كل 24 ساعة (نفس نظام مصنع الأمانة) ===== */
+let shadowSet={};
 const BK='ekhwa_auto_backups',DAY=24*3600*1000;
 const SCRIPT_URL='https://script.google.com/macros/s/AKfycbyc_q4gl34iN8DgL8NCemQ0C8GAqwu_A4qIvKXDb20WQYDzAmxOE6qZHaarBn7IMS5X/exec';
 async function gsCall(o){const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)});return r.json()}
@@ -861,7 +862,7 @@ let BC=null;
 function bannerCard(){BC=clone(bContacts());return'<div class="card" id="bcCard"><h2>🪧 بيانات البانر</h2><p class="mut">الأسماء والأرقام اللي بتظهر تحت صورة البانر وفي الفواتير. الاسم بيظهر «إدارة / ...»، ولو سبت الاسم فاضي الرقم بيظهر لوحده. تقدر تضيف شريك مع حماده.</p>'+
  '<div id="bprev" class="ribbon" style="margin:6px auto 12px">'+ribbonHTML(false)+'</div><div id="bcl">'+bcRows()+'</div>'+
  '<div class="row" style="margin-top:6px"><button type="button" data-act="bcAdd">+ اسم / رقم</button><button type="button" class="p sp" data-act="bcSave">💾 حفظ البانر</button></div>'+
- '<div class="row" style="margin-top:10px"><label class="sp" style="margin:0;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:12px;min-height:44px;cursor:pointer">📷 تغيير صورة البانر<input type="file" accept="image/*" id="bnFile" style="display:none"></label>'+(S.settings.banner?'<button type="button" class="d" data-act="bnReset">رجوع للصورة الأصلية</button>':'')+'</div></div>'}
+ '<div class="row" style="margin-top:10px"><label class="sp" style="margin:0;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:12px;min-height:44px;cursor:pointer">📷 تغيير صورة البانر<input type="file" accept="image/*" id="bnFile" style="display:none"></label>'+(S.settings.banner?'<button type="button" class="d" data-act="bnReset">رجوع للصورة الأصلية</button>':'')+'</div><button type="button" data-act="bnRest" style="width:100%;justify-content:center;margin-top:10px">↩️ استرجاع بانر قديم (من السجل أو النسخ الاحتياطية)</button></div>'}
 function bcRows(){return BC.map((c,k)=>'<div class="row" style="flex-wrap:nowrap;gap:6px;margin-bottom:6px"><input style="flex:1.3;min-width:0" placeholder="الاسم (مثلاً: حماده توبه)" value="'+esc(c.n||'')+'" data-bcn="'+k+'"><input style="flex:1;min-width:0" placeholder="الرقم" dir="ltr" inputmode="tel" value="'+esc(c.ph||'')+'" data-bcp="'+k+'"><button type="button" class="d" data-bcd="'+k+'" aria-label="شيل">✕</button></div>').join('')||'<p class="mut">مفيش — دوس «+ اسم / رقم».</p>'}
 function bcPrev(){const o=S.settings.bcontacts;S.settings.bcontacts=BC;$('#bprev').innerHTML=ribbonHTML(false);S.settings.bcontacts=o}
 document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.bcn!==undefined){BC[+d.bcn].n=e.target.value;bcPrev()}if(d.bcp!==undefined){BC[+d.bcp].ph=e.target.value;bcPrev()}});
@@ -869,8 +870,17 @@ document.addEventListener('change',e=>{if(e.target.id!=='bnFile')return;const f=
 function bcClick(b,ds){if(ds.bcd!==undefined){BC.splice(+ds.bcd,1);$('#bcl').innerHTML=bcRows();bcPrev();return true}
  if(ds.act==='bcAdd'){BC.push({n:'',ph:''});$('#bcl').innerHTML=bcRows();const r=$('#bcl').lastElementChild.querySelector('input');r&&r.focus();return true}
  if(ds.act==='bcSave'){const L=BC.map(c=>({n:(c.n||'').trim(),ph:(c.ph||'').trim()})).filter(c=>c.n||c.ph);S.settings.bcontacts=L;const ns=L.filter(c=>c.n).map(c=>c.n);S.settings.mgr=ns.join(' و ');logA('set','تعديل بيانات البانر: '+L.map(c=>(c.n?c.n+' ':'')+c.ph).join('، '));save();render();toast('✅ اتحفظ البانر');return true}
+ if(ds.act==='bnRest'){bnRestore();return true}
  if(ds.act==='bnReset'){S.settings.banner='';logA('set','رجوع لصورة البانر الأصلية');save();render();return true}
  return false}
+
+function bannerHistory(){const out=[],seen=new Set();const key=o=>JSON.stringify([o.bc||null,o.img?o.img.length:0]);
+ localCopies().forEach(c=>{const t=(c.data||{}).settings||{};if(t.bcontacts||t.banner){const o={src:'نسخة احتياطية على الجهاز',d:c.d,bc:t.bcontacts||null,img:t.banner||''};if(!seen.has(key(o))){seen.add(key(o));out.push(o)}}});
+ (S.log||[]).filter(e=>(e.x||'').startsWith('تعديل بيانات البانر: ')).slice().reverse().forEach(e=>{const tx=e.x.slice('تعديل بيانات البانر: '.length);const bc=tx.split('، ').map(x=>{const m=x.trim().match(/^(.*?)\s*([+\d][\d\s-]{6,})$/);return m?{n:m[1].trim(),ph:m[2].trim()}:{n:x.trim(),ph:''}}).filter(c=>c.n||c.ph);const o={src:'سجل التعديلات'+(e.who?' — '+e.who:''),d:Date.parse(e.t)||0,bc,img:''};if(bc.length&&!seen.has(key(o))){seen.add(key(o));out.push(o)}});
+ return out.sort((a,b)=>(b.d||0)-(a.d||0)).slice(0,15)}
+function bnRestore(){const H=bannerHistory();if(!H.length){toast('مفيش بانر قديم محفوظ على الجهاز ده أو في السجل');return}window.__BH=H;
+ modal('↩️ استرجاع بانر قديم','<p class="mut">اختار النسخة اللي عايز ترجعها. الصورة بترجع بس لو كانت محفوظة في نسخة احتياطية على الجهاز ده.</p>'+H.map((o,k)=>'<div class="card" style="margin:8px 0"><div class="mut">'+esc(o.src)+' — '+(o.d?new Date(o.d).toLocaleString('ar-EG'):'')+'</div>'+(o.img?'<img src="'+o.img+'" style="width:100%;border-radius:8px;margin:6px 0">':'')+(o.bc?'<div>'+o.bc.map(c=>esc((c.n?c.n+' ':'')+(c.ph||''))).join('<br>')+'</div>':'')+'<button type="button" class="p" data-bhr="'+k+'" style="margin-top:8px">رجّع دي</button></div>').join(''))}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-bhr]');if(!b)return;const o=(window.__BH||[])[+b.dataset.bhr];if(!o)return;if(o.bc){S.settings.bcontacts=clone(o.bc);S.settings.mgr=o.bc.filter(c=>c.n).map(c=>c.n).join(' و ')}if(o.img)S.settings.banner=o.img;logA('set','استرجاع بانر قديم ('+o.src+')');save();close();render();toast('✅ البانر رجع')});
 /* forms */
 const DEMO=[['غسالة فول أوتوماتيك 7 كيلو','أجهزة كبيرة',14500,16800,3],['ثلاجة 14 قدم نوفروست','أجهزة كبيرة',19000,22500,2],['بوتاجاز 5 شعلة','أجهزة كبيرة',9800,11500,3],['شاشة سمارت 43 بوصة','إلكترونيات',10500,12500,4],['ديب فريزر 6 درج','أجهزة كبيرة',13000,15200,2],['مروحة ستاند 18 بوصة','أجهزة صغيرة',1150,1450,10],['مكواة بخار','أجهزة صغيرة',650,850,8],['خلاط 1.5 لتر','مطبخ',900,1150,6],['كبة كهربائي 600 وات','مطبخ',1300,1650,5],['سخان كهربائي 50 لتر','أجهزة كبيرة',4200,5000,3],['مكنسة كهربائية 1600 وات','أجهزة صغيرة',2600,3200,4],['غلاية مياه 1.7 لتر','مطبخ',380,520,12],['طقم حلل جرانيت 10 قطع','أدوات منزلية',2100,2700,5],['طقم كوبايات 6 قطع','أدوات منزلية',150,220,20],['سكينة شحذ وطقم سكاكين','أدوات منزلية',260,380,10]];
 function demoAdd(){if(S.products.some(p=>p.demo)){toast('الأصناف التجريبية موجودة بالفعل');return}DEMO.forEach(d=>S.products.push({id:uid(),name:d[0]+' (تجربة)',cat:d[1],buy:d[2],sell:d[3],qty:d[4],min:1,demo:true}));logA('prod','إضافة '+DEMO.length+' صنف تجريبي');save();tab='stock';render();scrollTo(0,0);toast('✅ اتضاف '+DEMO.length+' صنف تجريبي')}
