@@ -581,7 +581,21 @@ public class Engine {
             cfg.put("aps", new JSONArray(l)); save();
         }
         progress("بفحص الأكسسات", targets.size());
-        List<Res> res = pool(targets, 50, ip -> ssh(ip, SCAN_CMD, null, 10000));
+        List<Res> res = pool(targets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
+        // الأجهزة اللي اتأخرت في الرد (timeout) غالباً من الزحمة — نعيد المحاولة عليها مرة واحدة بهدوء
+        final List<String> tg2 = targets;
+        List<Integer> slow = new ArrayList<>();
+        for (int i = 0; i < res.size(); i++) {
+            Res x = res.get(i);
+            if (x == null) { slow.add(i); continue; }
+            String e = x.err == null ? "" : x.err;
+            if (!x.ok && !e.contains("الباسورد") && (e.contains("في الوقت") || e.toLowerCase().contains("timeout") || e.contains("ETIMEDOUT") || e.contains("not established") || e.contains("مارجعش رد"))) slow.add(i);
+        }
+        if (!slow.isEmpty()) {
+            progress("بعيد المحاولة مع الأجهزة اللي اتأخرت", slow.size());
+            List<Res> again = pool(slow, 20, i -> ssh(tg2.get(i), SCAN_CMD, null, 12000));
+            for (int k = 0; k < slow.size(); k++) if (again.get(k) != null) res.set(slow.get(k), again.get(k));
+        }
         List<AP> ok = new ArrayList<>();
         JSONArray failed = new JSONArray(), apList = new JSONArray();
         int installed = 0;

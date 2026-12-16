@@ -236,12 +236,12 @@ async function discover(ranges, fast) {
   progress = { busy: true, text: 'بيلف على كل الرينج', done: 0, total: ips.length };
   // عدد اتصالات كبير عشان كل رينج يخلص في دفعة واحدة تقريباً (البروب مجرد فتح اتصال، رخيص)
   // لفّتين بس (مش 3) عشان الوقت: الأولى سريعة، والتانية بمهلة أطول للأجهزة الأبطأ
-  const r1 = await pool(ips, 256, ip => probe(ip, port, 2000));
+  const r1 = await pool(ips, 128, ip => probe(ip, port, 2000));
   const found = ips.filter((_, i) => r1[i]);
   let rest = ips.filter((_, i) => !r1[i]);
   if (rest.length) {
     progress = { busy: true, text: `بحث تاني للأجهزة الأبطأ (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r2 = await pool(rest, 256, ip => probe(ip, port, 4000));
+    const r2 = await pool(rest, 128, ip => probe(ip, port, 4000));
     found.push(...rest.filter((_, i) => r2[i]));
   }
   const all = [...new Set([...found, ...mt, ...prev])].sort(ipSort);
@@ -316,7 +316,14 @@ async function scan(ranges, fast) {
   const targets = [...new Set([...(await discover(ranges, fast)), ...prev])].sort(ipSort);
   cfg.aps = [...new Set([...cfg.aps, ...prev])].sort(ipSort); save();
   progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: targets.length };
-  const res = await pool(targets, 60, ip => sshRun(ip, SCAN_CMD, null, 10000));
+  const res = await pool(targets, 40, ip => sshRun(ip, SCAN_CMD, null, 12000));
+  // الأجهزة اللي اتأخرت في الرد (timeout) غالباً من الزحمة لما بنفحص رينجات كتير — نعيد المحاولة عليها مرة واحدة بهدوء
+  const slow = res.map((r, i) => i).filter(i => !res[i].ok && !/الباسورد/.test(res[i].err || '') && /في الوقت|timeout|ETIMEDOUT|not established|handshake|مارجعش رد/i.test(res[i].err || ''));
+  if (slow.length) {
+    progress = { busy: true, text: 'بعيد المحاولة مع الأجهزة اللي اتأخرت', done: 0, total: slow.length };
+    const again = await pool(slow, 20, i => sshRun(targets[i], SCAN_CMD, null, 12000));
+    slow.forEach((i, k) => { if (again[k]) res[i] = again[k]; });
+  }
   const aps = res.map(parseAP);
   const ok = aps.filter(a => a.ok);
   const an = analyze(ok);
