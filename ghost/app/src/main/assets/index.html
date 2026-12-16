@@ -118,6 +118,7 @@ html[data-mode=light][data-ui=app] .card{box-shadow:0 4px 18px rgba(0,0,0,.08)}
   <div id="ugMsg" style="line-height:1.9;margin:8px 0;color:var(--mut)"></div><div id="ugProg"></div>
   <button class="btn big hide" id="ugBtn">⬇️ نزّل التحديث</button>
   <button class="btn ghost hide" id="ugRetry" style="width:100%;margin-top:8px" onclick="location.reload()">🔄 إعادة المحاولة</button>
+  <button class="btn ghost hide" id="ugOpen" style="width:100%;margin-top:8px" onclick="try{sessionStorage.setItem('skipUpd','1')}catch(e){}location.reload()">▶️ افتح البرنامج عادي</button>
 </div></main></div>
 <div id="lockBox" class="hide"><main><div class="card">
   <h3 id="lkTitle">تسجيل الدخول</h3>
@@ -269,12 +270,15 @@ async function api(p,b){
   return j;
 }
 // ---------- التحديث الإجباري: البرنامج مايشتغلش غير بآخر نسخة ----------
-function showGate(title,msg){['app','lockBox'].forEach(i=>$(i).classList.add('hide'));$('updGate').classList.remove('hide');$('ugTitle').textContent=title;$('ugMsg').textContent=msg;$('ugBtn').classList.add('hide');$('ugRetry').classList.add('hide')}
+function showGate(title,msg){['app','lockBox'].forEach(i=>$(i).classList.add('hide'));$('updGate').classList.remove('hide');$('ugTitle').textContent=title;$('ugMsg').textContent=msg;$('ugBtn').classList.add('hide');$('ugRetry').classList.add('hide');$('ugOpen')&&$('ugOpen').classList.add('hide')}
 function showChecking(){['app','lockBox','bioBox'].forEach(i=>$(i)&&$(i).classList.add('hide'));
   const g=$('updGate');g.classList.remove('hide');$('ugTitle').textContent='🔎 براجع التحديث';
-  $('ugMsg').innerHTML='<span class="spin"></span> ثانية واحدة...';$('ugProg').innerHTML='';$('ugBtn').classList.add('hide');$('ugRetry').classList.add('hide')}
+  $('ugMsg').innerHTML='<span class="spin"></span> ثانية واحدة...';$('ugProg').innerHTML='';$('ugBtn').classList.add('hide');$('ugRetry').classList.add('hide');$('ugOpen')&&$('ugOpen').classList.add('hide')}
 function hideUpd(){$('updGate').classList.add('hide')}
-async function updGate(silent){if(!silent)showChecking();let v;
+async function updGate(silent){
+  // لو المستخدم اختار «افتح البرنامج عادي» بعد فشل تحديث، نتخطّى المراجعة المرة دي
+  try{if(sessionStorage.getItem('skipUpd')==='1'){sessionStorage.removeItem('skipUpd');return true}}catch(e){}
+  if(!silent)showChecking();let v;
   try{v=await Promise.race([NATIVE?api('upd_check'):rawApi('upd_check'),new Promise((_,rej)=>setTimeout(()=>rej('to'),3500))]);}
   catch(e){if(!silent){$('ugTitle').textContent='النت ضعيف';$('ugMsg').textContent='مقدرتش أراجع التحديث. البرنامج هيفتح عادي، أو دوس إعادة المحاولة.';$('ugRetry').classList.remove('hide');}return true}
   if(!v||v.error||v.latest){if(!silent){$('ugTitle').textContent='🔎 جاري التحميل';$('ugMsg').innerHTML='<span class="spin"></span> جاري الاتصال...';}return true}   // مفيش نت أو عنده آخر نسخة — نسيب اللودر لحد ما البرنامج يفتح
@@ -286,7 +290,7 @@ async function updGate(silent){if(!silent)showChecking();let v;
 async function pcAutoUpdate(){const pr=$('ugProg');pr.innerHTML='<div class="prog"><span class="spin"></span> <span id="ugT">بنزّل...</span><div class="bar"><i id="ugB"></i></div></div>';
   const t=setInterval(async()=>{try{const p=await rawApi('progress');if(p.busy){$('ugT').textContent='بنزّل التحديث... '+p.done+'%';$('ugB').style.width=p.done+'%'}}catch(e){}},800);
   let r;try{r=await rawApi('upd_go',{})}catch(e){r={error:'حصلت مشكلة'}}finally{clearInterval(t)}
-  if(r.error){$('ugMsg').textContent='التحديث فشل: '+r.error;pr.innerHTML='';$('ugRetry').classList.remove('hide');return}
+  if(r.error){$('ugMsg').textContent='التحديث فشل: '+r.error;pr.innerHTML='';$('ugRetry').classList.remove('hide');$('ugOpen').classList.remove('hide');return}
   $('ugT').textContent='✅ اتنزل، البرنامج بيعيد تشغيل نفسه...';
   const wait=async()=>{try{const v=await fetch('/api/version',{cache:'no-store'}).then(x=>x.json());if(v.name)return location.reload()}catch(e){}setTimeout(wait,1500)};setTimeout(wait,4000)}
 setInterval(async()=>{if(!busyNow()&&!(await updGate(true)))return},30*60e3);

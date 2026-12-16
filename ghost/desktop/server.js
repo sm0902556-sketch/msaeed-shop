@@ -28,6 +28,7 @@ const { spawn } = require('child_process');
 const DEF_RANGES = [15, 16, 17, 18, 20, 30, 35, 40, 50, 60, 70, 80, 90, 100].map(n => '192.168.' + n);
 let cfg = { ranges: DEF_RANGES, from: 2, to: 254, user: 'root', password: '', passwords: [], multi: false, port: 22, pin: '', listen_port: 8091, aps: [] };
 const ipPass = {}; // الباسورد اللي نجح لكل أكسس
+const ipUser = {}; // اسم المستخدم اللي نجح لكل أكسس
 const reachable = new Set(); // أكسسات بتتوصل بشكل مباشر (ممكن نستخدمها كجسر)
 const relayVia = {};          // أكسس مش بيتوصل -> أكسس جسر على نفس الشبكة
 const rangeBridge = {};       // شبكة -> جسر عرفنا إنه شغّال عليها (نجرّبه الأول للباقي)
@@ -38,6 +39,14 @@ function passList() {
     for (const v of (cfg.passwords || [])) if (v && !out.includes(v)) out.push(v);
   }
   out.push(''); // الفاضي دايماً (ولوحده لو البحث بأكتر من باسورد مقفول)
+  return out;
+}
+// أسماء المستخدمين اللي نجرّبها: اللي إنت كاتبه + root (الافتراضي في OpenWrt) + admin
+function userList() {
+  const out = [];
+  const u = String(cfg.user || '').trim();
+  if (u) out.push(u);
+  for (const x of ['root', 'admin']) if (!out.includes(x)) out.push(x);
   return out;
 }
 try { Object.assign(cfg, JSON.parse(fs.readFileSync(cfgPath, 'utf8'))); } catch (e) {}
@@ -123,35 +132,42 @@ async function sshRun(ip, cmd, stdin, timeout = 12000, bridge = false) {
     }
   }
   let pl = passList();
-  const good = ipPass[ip];
-  if (good !== undefined) { pl = [good, ...pl.filter(p => p !== good)]; }
-  let r;
-  for (const pw of pl) {
-    r = await sshOne(ip, cmd, stdin, timeout, pw);
-    if (r.ok) { ipPass[ip] = pw; reachable.add(ip); return r; }
-    const raw = String(r.raw || '');
-    const authFail = /Auth|USERAUTH|All configured authentication/i.test(raw);
-    if (!authFail) {
-      // الأكسس مش بيرد — في الأوامر بس نجرّب نوصله من خلال جار على نفس الشبكة
-      const isTimeout = /ETIMEDOUT|handshake timeout|timed out|not established|EHOSTUNREACH|ENETUNREACH/i.test(raw);
-      if (bridge && isTimeout) {
-        const relayTO = Math.min(timeout, 3000);
-        const bridges = pickBridges(ip);
-        let tried = 0;
-        for (const b of bridges) {
-          if (tried++ >= 3) break;
-          const rr = await sshRelay(b, ip, cmd, stdin, relayTO, ipPass[b]);
-          if (rr.ok) { relayVia[ip] = b; rangeBridge[rangeOf(ip)] = b; return rr; }
-          if (!/forward fail|الجسر/.test(String(rr.err || ''))) return rr;
+  const goodP = ipPass[ip];
+  if (goodP !== undefined) { pl = [goodP, ...pl.filter(p => p !== goodP)]; }
+  let ul = userList();
+  const goodU = ipUser[ip];
+  if (goodU) { ul = [goodU, ...ul.filter(u => u !== goodU)]; }
+  let r, tries = 0;
+  for (const user of ul) {
+    for (const pw of pl) {
+      tries++;
+      r = await sshOne(ip, cmd, stdin, timeout, pw, null, user);
+      if (r.ok) { ipPass[ip] = pw; ipUser[ip] = user; reachable.add(ip); return r; }
+      const raw = String(r.raw || '');
+      const authFail = /Auth|USERAUTH|All configured authentication/i.test(raw);
+      if (!authFail) {
+        // الأكسس مش بيرد — مفيش فايدة نجرّب يوزر/باسورد تاني. في الأوامر بس نجرّب جسر على نفس الشبكة
+        const isTimeout = /ETIMEDOUT|handshake timeout|timed out|not established|EHOSTUNREACH|ENETUNREACH/i.test(raw);
+        if (bridge && isTimeout) {
+          const relayTO = Math.min(timeout, 3000);
+          const bridges = pickBridges(ip);
+          let tried = 0;
+          for (const b of bridges) {
+            if (tried++ >= 3) break;
+            const rr = await sshRelay(b, ip, cmd, stdin, relayTO, ipPass[b]);
+            if (rr.ok) { relayVia[ip] = b; rangeBridge[rangeOf(ip)] = b; return rr; }
+            if (!/forward fail|الجسر/.test(String(rr.err || ''))) return rr;
+          }
         }
+        return r;
       }
-      return r;
+      // لوجين غلط — نجرّب الباسورد اللي بعده، وبعدها اليوزر اللي بعده
     }
   }
-  return { ip, ok: false, out: '', err: 'اسم المستخدم أو الباسورد غلط (جربت ' + pl.length + ' باسورد)', raw: 'Auth fail', ms: 0 };
+  return { ip, ok: false, out: '', err: 'اسم المستخدم أو الباسورد غلط (جربت ' + tries + ' محاولة)', raw: 'Auth fail', ms: 0 };
 }
 
-function sshOne(ip, cmd, stdin, timeout, pass, sock) {
+function sshOne(ip, cmd, stdin, timeout, pass, sock, user) {
   return new Promise(res => {
     const c = new Client(); let out = '', err = '', done = false;
     const t0 = Date.now(); const fin = e => { if (done) return; done = true; clearTimeout(t); try { c.end(); } catch (x) {} res({ ip, ok: !e, out, err: e ? arErr(e) : err, raw: e ? String(e.message || e) : '', ms: Date.now() - t0 }); };
@@ -166,7 +182,7 @@ function sshOne(ip, cmd, stdin, timeout, pass, sock) {
     c.on('keyboard-interactive', (n, i, l, prompts, f) => f(prompts.map(() => pass || '')));
     try {
       const opts = {
-        username: cfg.user || 'root', password: pass || undefined,
+        username: user || cfg.user || 'root', password: pass || undefined,
         tryKeyboard: true, readyTimeout: timeout,
         algorithms: { kex: { append: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'] } }
       };
@@ -620,10 +636,13 @@ async function updCheck() {
   return { pc: true, name: v.name, notes: v.notes, code: v.code, current: APP_VERSION, newer: (+v.code || 0) > APP_CODE };
 }
 let updating = false;
+let updTimer = null;
 async function updGo() {
   if (!isSea || process.platform !== 'win32') throw new Error('التحديث الأوتوماتيك شغال في نسخة الويندوز (exe) بس');
   if (updating) throw new Error('التحديث شغال بالفعل');
   updating = true;
+  clearTimeout(updTimer);
+  updTimer = setTimeout(() => { updating = false; }, 120000);  // لو التحديث اتعلّق أو اتقطع، يفك القفل لوحده بعد دقيقتين
   try {
     progress = { busy: true, text: 'بنزّل التحديث', done: 0, total: 100 };
     const exe = process.execPath, tmp = exe + '.new', old = exe + '.old';
@@ -639,7 +658,7 @@ async function updGo() {
       setTimeout(() => process.exit(0), 300);
     }, 500);
     return { ok: true };
-  } catch (e) { updating = false; throw e; }
+  } catch (e) { updating = false; clearTimeout(updTimer); throw e; }
   finally { progress = { busy: false, text: '', done: 0, total: 0 }; }
 }
 // امسح النسخة القديمة بعد التحديث
@@ -695,6 +714,7 @@ const server = http.createServer(async (req, res) => {
         const n = b.config || {};
         if (Array.isArray(n.ranges)) cfg.ranges = n.ranges.map(s => String(s).trim()).filter(okRange);
         for (const k of ['user', 'mt_ip', 'mt_user']) if (typeof n[k] === 'string') cfg[k] = n[k].trim();
+        if (typeof n.user === 'string') { for (const k in ipUser) delete ipUser[k]; }  // اليوزر اتغيّر — ننسى الكاش
         if (typeof n.mt_pass === 'string' && n.mt_pass !== '') cfg.mt_pass = n.mt_pass;
         if (n.mt_clear) cfg.mt_pass = '';
         if (typeof n.mt_on === 'boolean') cfg.mt_on = n.mt_on;

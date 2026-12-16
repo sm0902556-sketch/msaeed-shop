@@ -83,6 +83,7 @@ public class Engine {
 
     // الباسورد اللي نجح لكل أكسس، عشان مانجربش كل الباسوردات كل مرة
     private final Map<String,String> ipPass = new ConcurrentHashMap<>();
+    private final Map<String,String> ipUser = new ConcurrentHashMap<>();   // اسم المستخدم اللي نجح لكل أكسس
     private final Set<String> reachable = java.util.concurrent.ConcurrentHashMap.newKeySet(); // أكسسات بتتوصل مباشر (ممكن نستخدمها كجسر)
     private final Map<String,String> relayVia = new ConcurrentHashMap<>();                     // أكسس مقطوع -> جسر على نفس الشبكة
     private final Map<String,String> rangeBridge = new ConcurrentHashMap<>();                   // شبكة -> جسر عرفنا إنه شغّال عليها
@@ -111,6 +112,15 @@ public class Engine {
             out.addAll(m.keySet());
         }
         out.add("");   // الفاضي بيتجرّب دايماً (وهو الوحيد لو البحث بأكتر من باسورد مقفول)
+        return out;
+    }
+    // أسماء المستخدمين اللي نجرّبها: اللي إنت كاتبه + root (الافتراضي في OpenWrt) + admin
+    private List<String> userList() {
+        List<String> out = new ArrayList<>();
+        String u = cfg.optString("user", "").trim();
+        if (!u.isEmpty()) out.add(u);
+        if (!out.contains("root")) out.add("root");
+        if (!out.contains("admin")) out.add("admin");
         return out;
     }
 
@@ -196,7 +206,7 @@ public class Engine {
             for (int i = 0; i < r.length(); i++) { String s = r.optString(i).trim(); if (RANGE.matcher(s).matches()) out.put(s); }
             cfg.put("ranges", out);
         }
-        if (n.has("user")) cfg.put("user", n.optString("user").trim());
+        if (n.has("user")) { cfg.put("user", n.optString("user").trim()); ipUser.clear(); }
         if (n.has("multi")) { cfg.put("multi", n.optBoolean("multi")); ipPass.clear(); }
         if (n.has("passwords")) {
             JSONArray pin = n.optJSONArray("passwords");
@@ -284,32 +294,40 @@ public class Engine {
             }
         }
         List<String> pl = passList();
-        String good = ipPass.get(ip);
-        if (good != null) { pl.remove(good); pl.add(0, good); }
-        for (int pi = 0; pi < pl.size(); pi++) {
-            Res rr = sshOne(r, ip, cmd, stdin, timeout, pl.get(pi));
-            if (rr.ok) { ipPass.put(ip, pl.get(pi)); reachable.add(ip); return rr; }
-            String raw = String.valueOf(rr.raw);
-            boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
-            if (!authFail) {
-                // الأكسس مش بيرد — في الأوامر بس نجرّب نوصله من خلال جار على نفس الشبكة
-                String low = raw.toLowerCase();
-                boolean isTimeout = (raw.contains("not established") || low.contains("timeout") || raw.contains("ETIMEDOUT") || raw.contains("EHOSTUNREACH")) && !low.contains("refused");
-                if (bridge && isTimeout) {
-                    int relayTO = Math.min(timeout, 3000);
-                    int tried = 0;
-                    for (String b : pickBridges(ip)) {
-                        if (tried++ >= 3) break;
-                        Res rb = sshRelay(r, b, ip, cmd, stdin, relayTO);
-                        if (rb.ok) { relayVia.put(ip, b); rangeBridge.put(rangeOf(ip), b); return rb; }
-                        String rbraw = String.valueOf(rb.raw);
-                        if (rbraw.contains("USERAUTH") || rbraw.contains("Auth fail")) return rb;
+        String goodP = ipPass.get(ip);
+        if (goodP != null) { pl.remove(goodP); pl.add(0, goodP); }
+        List<String> ul = userList();
+        String goodU = ipUser.get(ip);
+        if (goodU != null) { ul.remove(goodU); ul.add(0, goodU); }
+        int tries = 0;
+        for (String user : ul) {
+            for (int pi = 0; pi < pl.size(); pi++) {
+                tries++;
+                Res rr = sshOne(r, ip, cmd, stdin, timeout, pl.get(pi), ip, cfg.optInt("port", 22), user);
+                if (rr.ok) { ipPass.put(ip, pl.get(pi)); ipUser.put(ip, user); reachable.add(ip); return rr; }
+                String raw = String.valueOf(rr.raw);
+                boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
+                if (!authFail) {
+                    // الأكسس مش بيرد — مفيش فايدة نجرّب يوزر/باسورد تاني. في الأوامر بس نجرّب جسر على نفس الشبكة
+                    String low = raw.toLowerCase();
+                    boolean isTimeout = (raw.contains("not established") || low.contains("timeout") || raw.contains("ETIMEDOUT") || raw.contains("EHOSTUNREACH")) && !low.contains("refused");
+                    if (bridge && isTimeout) {
+                        int relayTO = Math.min(timeout, 3000);
+                        int tried2 = 0;
+                        for (String b : pickBridges(ip)) {
+                            if (tried2++ >= 3) break;
+                            Res rb = sshRelay(r, b, ip, cmd, stdin, relayTO);
+                            if (rb.ok) { relayVia.put(ip, b); rangeBridge.put(rangeOf(ip), b); return rb; }
+                            String rbraw = String.valueOf(rb.raw);
+                            if (rbraw.contains("USERAUTH") || rbraw.contains("Auth fail")) return rb;
+                        }
                     }
+                    return rr;
                 }
-                return rr;
+                // لوجين غلط — نجرّب الباسورد اللي بعده، وبعدها اليوزر اللي بعده
             }
         }
-        r.ok = false; r.err = "اسم المستخدم أو الباسورد غلط (جربت " + pl.size() + " باسورد)"; r.raw = "Auth fail";
+        r.ok = false; r.err = "اسم المستخدم أو الباسورد غلط (جربت " + tries + " محاولة)"; r.raw = "Auth fail";
         return r;
     }
 
@@ -345,13 +363,17 @@ public class Engine {
     }
 
     private Res sshOne(Res r, String ip, String cmd, String stdin, int timeout, String pass) {
-        return sshOne(r, ip, cmd, stdin, timeout, pass, ip, cfg.optInt("port", 22));
+        return sshOne(r, ip, cmd, stdin, timeout, pass, ip, cfg.optInt("port", 22), null);
     }
     private Res sshOne(Res r, String ip, String cmd, String stdin, int timeout, String pass, String host, int port) {
+        return sshOne(r, ip, cmd, stdin, timeout, pass, host, port, null);
+    }
+    private Res sshOne(Res r, String ip, String cmd, String stdin, int timeout, String pass, String host, int port, String user) {
         Session s = null; ChannelExec ch = null;
         try {
             JSch j = new JSch();
-            s = j.getSession(cfg.optString("user", "root"), host, port);
+            String un = (user != null && !user.isEmpty()) ? user : cfg.optString("user", "root");
+            s = j.getSession(un, host, port);
             if (!pass.isEmpty()) s.setPassword(pass);
             s.setUserInfo(new UI(pass));
             s.setTimeout(timeout);
