@@ -220,6 +220,10 @@ html[data-mode=light][data-ui=app] .card{box-shadow:0 4px 18px rgba(0,0,0,.08)}
       <button class="btn ghost" style="margin-top:8px;padding:9px;font-size:14px" onclick="pwAdd('')">+ إضافة باسورد</button>
       <div style="font-size:12px;color:var(--mut);margin-top:6px">البرنامج يجرّب كل باسورد لحد ما يدخل، وأول ما ينجح على أكسس بيفتكره.</div>
     </div>
+    <label style="margin-top:14px">👤 حسابات إضافية (يوزر + باسورد) <span style="color:var(--mut);font-size:12px">— زي admin / admin</span></label>
+    <div id="credList"></div>
+    <button class="btn ghost" style="margin-top:8px;padding:9px;font-size:14px" onclick="credAdd('','')">+ إضافة حساب</button>
+    <div style="font-size:12px;color:var(--mut);margin-top:6px">البرنامج يجرّب اليوزر الرئيسي فوق بباسورداته الأول، وبعدها الحسابات دي (كل حساب بيوزره وباسورده).</div>
   </div>
   <div class="card">
     <h3>المايكروتك (عشان يظهر IP العميل)</h3>
@@ -781,6 +785,12 @@ function pwAdd(v){const box=$('pwList');const d=document.createElement('div');d.
   box.appendChild(d);d.querySelector('.pwRow').value=v||'';if(!v)setTimeout(()=>d.querySelector('.pwRow').focus(),30)}
 function copyTxt(t){try{navigator.clipboard.writeText(t);toast('اتنسخ')}catch(e){}}
 function pwDel(btn){const row=btn.closest('.row');row.parentNode.removeChild(row);if(!document.querySelectorAll('#pwList .pwRow').length)pwAdd('')}
+function credRows(arr){const box=$('credList');box.innerHTML='';(arr||[]).forEach(c=>credAdd(c&&c.u,c&&c.p))}
+function credAdd(u,p){const box=$('credList');const d=document.createElement('div');d.className='row';d.style.marginTop='6px';
+  d.innerHTML='<input class="credU" autocapitalize="off" autocomplete="off" style="direction:ltr;text-align:left;flex:1" placeholder="يوزر"><input class="credP" autocapitalize="off" autocomplete="off" style="direction:ltr;text-align:left;flex:1" placeholder="باسورد"><button class="btn ghost" style="flex:0 0 auto;width:48px;padding:0;color:var(--bad);border-color:var(--line)" onclick="credDel(this)">✕</button>';
+  box.appendChild(d);d.querySelector('.credU').value=u||'';d.querySelector('.credP').value=p||''}
+function credDel(btn){const row=btn.closest('.row');row.parentNode.removeChild(row)}
+function readCreds(){return [...document.querySelectorAll('#credList .row')].map(r=>({u:(r.querySelector('.credU').value||'').trim(),p:r.querySelector('.credP').value||''})).filter(c=>c.u)}
 function setTheme(k){try{localStorage.setItem('theme',k)}catch(e){}applyTheme();themeUI()}
 function setMode(m){try{localStorage.setItem('mode',m)}catch(e){}applyTheme();themeUI()}
 function toggleAll(){const box=$('allBox');if(box.innerHTML){box.innerHTML='';return}
@@ -835,6 +845,7 @@ async function loadCfg(){
   $('c_from').value=CFG.from;$('m_on').checked=!!CFG.mt_on;$('mBox').style.display=CFG.mt_on?'':'none';$('m_ip').value=CFG.mt_ip||'';$('m_port').value=CFG.mt_port||'';$('m_user').value=CFG.mt_user||'';$('mpwHint').textContent=j.has_mt_password?'(محفوظ — سيبه فاضي عشان يفضل زي ما هو)':'';$('m_clear').checked=false;$('c_to').value=CFG.to;if(!NATIVE){$('c_lport').value=CFG.listen_port;}
   const _pw=Array.isArray(CFG.passwords)?CFG.passwords:[];const _multi=!!CFG.multi;
   $('c_multi').checked=_multi;pwMulti(_multi);const _pwu=[...new Set(_pw.map(x=>String(x).trim()).filter(Boolean))];pwRows(_pwu.length?_pwu:['']);
+  credRows(Array.isArray(CFG.creds)&&CFG.creds.length?CFG.creds:[{u:'admin',p:'admin'}]);
   if(!NATIVE)$('urls').innerHTML='<div style="color:var(--mut)">تفتحه من الموبايل وهو على نفس الشبكة:</div>'+(j.urls||[]).map(u=>`<div class="ltr" style="color:var(--gold2);margin-top:4px">${esc(u)}</div>`).join('');
   chips('scanChips');chips('instChips');
 }
@@ -843,7 +854,7 @@ async function mtTest(){await saveCfg(true);$('mtRes').innerHTML='<div class="di
 async function saveCfg(quiet){
   const _multi=$('c_multi').checked;
   const _pws=_multi?[...new Set([...document.querySelectorAll('#pwList .pwRow')].map(x=>x.value.trim()).filter(Boolean))]:[];
-  const j=await api('config',{config:{user:$('c_user').value,port:+$('c_port').value,multi:_multi,passwords:_pws,
+  const j=await api('config',{config:{user:$('c_user').value,port:+$('c_port').value,multi:_multi,passwords:_pws,creds:readCreds(),
     ranges:$('c_ranges').value.split(/[\s,]+/).map(s=>s.replace(/\.x$|\.$/,'')).filter(Boolean),from:+$('c_from').value,to:+$('c_to').value,mt_on:$('m_on').checked,mt_ip:$('m_ip').value,mt_port:+$('m_port').value||0,mt_user:$('m_user').value,mt_pass:$('m_pass').value,mt_clear:$('m_clear').checked,listen_port:NATIVE?0:+$('c_lport').value}});
   if(j.error)return toast(j.error);$('m_pass').value='';if(quiet!==true)toast('اتحفظ');loadCfg();
 }

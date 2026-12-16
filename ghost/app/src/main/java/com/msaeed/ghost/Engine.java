@@ -84,7 +84,7 @@ public class Engine {
     // الباسورد اللي نجح لكل أكسس، عشان مانجربش كل الباسوردات كل مرة
     private final Map<String,String> ipPass = new ConcurrentHashMap<>();
     private final Map<String,String> ipUser = new ConcurrentHashMap<>();   // اسم المستخدم اللي نجح لكل أكسس
-    private volatile String lastGoodUser = "";   // آخر يوزر نجح — نجرّبه الأول على باقي الأجهزة (عشان مانبطّأش)
+    private volatile String[] lastGoodCred = null;   // آخر (يوزر+باسورد) نجح — نجرّبه الأول على باقي الأجهزة (عشان مانبطّأش)
     private final Set<String> reachable = java.util.concurrent.ConcurrentHashMap.newKeySet(); // أكسسات بتتوصل مباشر (ممكن نستخدمها كجسر)
     private final Map<String,String> relayVia = new ConcurrentHashMap<>();                     // أكسس مقطوع -> جسر على نفس الشبكة
     private final Map<String,String> rangeBridge = new ConcurrentHashMap<>();                   // شبكة -> جسر عرفنا إنه شغّال عليها
@@ -115,13 +115,18 @@ public class Engine {
         out.add("");   // الفاضي بيتجرّب دايماً (وهو الوحيد لو البحث بأكتر من باسورد مقفول)
         return out;
     }
-    // أسماء المستخدمين اللي نجرّبها: اللي إنت كاتبه + root (الافتراضي في OpenWrt) + admin
-    private List<String> userList() {
-        List<String> out = new ArrayList<>();
-        String u = cfg.optString("user", "").trim();
-        if (!u.isEmpty()) out.add(u);
-        if (!out.contains("root")) out.add("root");
-        if (!out.contains("admin")) out.add("admin");
+    // قائمة المحاولات: اليوزر الرئيسي مع كل الباسوردات + أي أزواج (يوزر+باسورد) إضافية. كل عنصر = {user, pass}
+    private List<String[]> credList() {
+        List<String[]> out = new ArrayList<>();
+        String mainUser = cfg.optString("user", "root").trim();
+        if (mainUser.isEmpty()) mainUser = "root";
+        for (String pw : passList()) out.add(new String[]{ mainUser, pw });
+        JSONArray cr = cfg.optJSONArray("creds");
+        if (cr != null) for (int i = 0; i < cr.length(); i++) {
+            JSONObject c = cr.optJSONObject(i); if (c == null) continue;
+            String u = c.optString("u", "").trim();
+            if (!u.isEmpty()) out.add(new String[]{ u, c.optString("p", "") });
+        }
         return out;
     }
 
@@ -208,6 +213,15 @@ public class Engine {
             cfg.put("ranges", out);
         }
         if (n.has("user")) { cfg.put("user", n.optString("user").trim()); ipUser.clear(); }
+        if (n.has("creds")) {
+            JSONArray cin = n.optJSONArray("creds"), cout = new JSONArray();
+            if (cin != null) for (int i = 0; i < cin.length(); i++) {
+                JSONObject c = cin.optJSONObject(i); if (c == null) continue;
+                String u = c.optString("u", "").trim();
+                if (!u.isEmpty()) cout.put(new JSONObject().put("u", u).put("p", c.optString("p", "")));
+            }
+            cfg.put("creds", cout); ipUser.clear(); ipPass.clear(); lastGoodCred = null;
+        }
         if (n.has("multi")) { cfg.put("multi", n.optBoolean("multi")); ipPass.clear(); }
         if (n.has("passwords")) {
             JSONArray pin = n.optJSONArray("passwords");
@@ -294,40 +308,40 @@ public class Engine {
                 relayVia.remove(ip);
             }
         }
-        List<String> pl = passList();
-        String goodP = ipPass.get(ip);
-        if (goodP != null) { pl.remove(goodP); pl.add(0, goodP); }
-        List<String> ul = userList();
-        String goodU = ipUser.get(ip);
-        if (goodU == null && !lastGoodUser.isEmpty()) goodU = lastGoodUser;  // آخر يوزر نجح عموماً
-        if (goodU != null) { ul.remove(goodU); ul.add(0, goodU); }
+        List<String[]> creds = credList();
+        // جرّب اللي نجح قبل كده الأول (لجهاز ده، وإلا آخر واحد نجح عموماً) عشان مانبطّأش
+        String gu = ipUser.get(ip), gp = ipPass.get(ip);
+        String[] pref = (gu != null && gp != null) ? new String[]{ gu, gp } : lastGoodCred;
+        if (pref != null) {
+            final String pu = pref[0], pp = pref[1];
+            creds.removeIf(c -> c[0].equals(pu) && c[1].equals(pp));
+            creds.add(0, new String[]{ pu, pp });
+        }
         int tries = 0;
-        for (String user : ul) {
-            for (int pi = 0; pi < pl.size(); pi++) {
-                tries++;
-                Res rr = sshOne(r, ip, cmd, stdin, timeout, pl.get(pi), ip, cfg.optInt("port", 22), user);
-                if (rr.ok) { ipPass.put(ip, pl.get(pi)); ipUser.put(ip, user); lastGoodUser = user; reachable.add(ip); return rr; }
-                String raw = String.valueOf(rr.raw);
-                boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
-                if (!authFail) {
-                    // الأكسس مش بيرد — مفيش فايدة نجرّب يوزر/باسورد تاني. في الأوامر بس نجرّب جسر على نفس الشبكة
-                    String low = raw.toLowerCase();
-                    boolean isTimeout = (raw.contains("not established") || low.contains("timeout") || raw.contains("ETIMEDOUT") || raw.contains("EHOSTUNREACH")) && !low.contains("refused");
-                    if (bridge && isTimeout) {
-                        int relayTO = Math.min(timeout, 3000);
-                        int tried2 = 0;
-                        for (String b : pickBridges(ip)) {
-                            if (tried2++ >= 3) break;
-                            Res rb = sshRelay(r, b, ip, cmd, stdin, relayTO);
-                            if (rb.ok) { relayVia.put(ip, b); rangeBridge.put(rangeOf(ip), b); return rb; }
-                            String rbraw = String.valueOf(rb.raw);
-                            if (rbraw.contains("USERAUTH") || rbraw.contains("Auth fail")) return rb;
-                        }
+        for (String[] c : creds) {
+            tries++;
+            Res rr = sshOne(r, ip, cmd, stdin, timeout, c[1], ip, cfg.optInt("port", 22), c[0]);
+            if (rr.ok) { ipPass.put(ip, c[1]); ipUser.put(ip, c[0]); lastGoodCred = new String[]{ c[0], c[1] }; reachable.add(ip); return rr; }
+            String raw = String.valueOf(rr.raw);
+            boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
+            if (!authFail) {
+                // الأكسس مش بيرد — مفيش فايدة نجرّب زوج تاني. في الأوامر بس نجرّب جسر على نفس الشبكة
+                String low = raw.toLowerCase();
+                boolean isTimeout = (raw.contains("not established") || low.contains("timeout") || raw.contains("ETIMEDOUT") || raw.contains("EHOSTUNREACH")) && !low.contains("refused");
+                if (bridge && isTimeout) {
+                    int relayTO = Math.min(timeout, 3000);
+                    int tried2 = 0;
+                    for (String b : pickBridges(ip)) {
+                        if (tried2++ >= 3) break;
+                        Res rb = sshRelay(r, b, ip, cmd, stdin, relayTO);
+                        if (rb.ok) { relayVia.put(ip, b); rangeBridge.put(rangeOf(ip), b); return rb; }
+                        String rbraw = String.valueOf(rb.raw);
+                        if (rbraw.contains("USERAUTH") || rbraw.contains("Auth fail")) return rb;
                     }
-                    return rr;
                 }
-                // لوجين غلط — نجرّب الباسورد اللي بعده، وبعدها اليوزر اللي بعده
+                return rr;
             }
+            // لوجين غلط — نجرّب الزوج (يوزر+باسورد) اللي بعده
         }
         r.ok = false; r.err = "اسم المستخدم أو الباسورد غلط (جربت " + tries + " محاولة)"; r.raw = "Auth fail";
         return r;
