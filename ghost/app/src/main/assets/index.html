@@ -275,7 +275,7 @@ function showChecking(){['app','lockBox','bioBox'].forEach(i=>$(i)&&$(i).classLi
   $('ugMsg').innerHTML='<span class="spin"></span> ثانية واحدة...';$('ugProg').innerHTML='';$('ugBtn').classList.add('hide');$('ugRetry').classList.add('hide')}
 function hideUpd(){$('updGate').classList.add('hide')}
 async function updGate(silent){if(!silent)showChecking();let v;
-  try{v=await Promise.race([NATIVE?api('upd_check'):rawApi('upd_check'),new Promise((_,rej)=>setTimeout(()=>rej('to'),10000))]);}
+  try{v=await Promise.race([NATIVE?api('upd_check'):rawApi('upd_check'),new Promise((_,rej)=>setTimeout(()=>rej('to'),3500))]);}
   catch(e){if(!silent){$('ugTitle').textContent='النت ضعيف';$('ugMsg').textContent='مقدرتش أراجع التحديث. البرنامج هيفتح عادي، أو دوس إعادة المحاولة.';$('ugRetry').classList.remove('hide');}return true}
   if(!v||v.error||v.latest){if(!silent){$('ugTitle').textContent='🔎 جاري التحميل';$('ugMsg').innerHTML='<span class="spin"></span> جاري الاتصال...';}return true}   // مفيش نت أو عنده آخر نسخة — نسيب اللودر لحد ما البرنامج يفتح
   if(v.updated){showGate('بيتحدّث للإصدار '+v.name,'ثواني والبرنامج هيفتح بالنسخة الجديدة...');return false}
