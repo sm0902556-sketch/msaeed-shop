@@ -84,6 +84,7 @@ public class Engine {
     // الباسورد اللي نجح لكل أكسس، عشان مانجربش كل الباسوردات كل مرة
     private final Map<String,String> ipPass = new ConcurrentHashMap<>();
     private final Map<String,String> ipUser = new ConcurrentHashMap<>();   // اسم المستخدم اللي نجح لكل أكسس
+    private volatile String lastGoodUser = "";   // آخر يوزر نجح — نجرّبه الأول على باقي الأجهزة (عشان مانبطّأش)
     private final Set<String> reachable = java.util.concurrent.ConcurrentHashMap.newKeySet(); // أكسسات بتتوصل مباشر (ممكن نستخدمها كجسر)
     private final Map<String,String> relayVia = new ConcurrentHashMap<>();                     // أكسس مقطوع -> جسر على نفس الشبكة
     private final Map<String,String> rangeBridge = new ConcurrentHashMap<>();                   // شبكة -> جسر عرفنا إنه شغّال عليها
@@ -298,13 +299,14 @@ public class Engine {
         if (goodP != null) { pl.remove(goodP); pl.add(0, goodP); }
         List<String> ul = userList();
         String goodU = ipUser.get(ip);
+        if (goodU == null && !lastGoodUser.isEmpty()) goodU = lastGoodUser;  // آخر يوزر نجح عموماً
         if (goodU != null) { ul.remove(goodU); ul.add(0, goodU); }
         int tries = 0;
         for (String user : ul) {
             for (int pi = 0; pi < pl.size(); pi++) {
                 tries++;
                 Res rr = sshOne(r, ip, cmd, stdin, timeout, pl.get(pi), ip, cfg.optInt("port", 22), user);
-                if (rr.ok) { ipPass.put(ip, pl.get(pi)); ipUser.put(ip, user); reachable.add(ip); return rr; }
+                if (rr.ok) { ipPass.put(ip, pl.get(pi)); ipUser.put(ip, user); lastGoodUser = user; reachable.add(ip); return rr; }
                 String raw = String.valueOf(rr.raw);
                 boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
                 if (!authFail) {

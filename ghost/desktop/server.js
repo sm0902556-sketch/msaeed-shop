@@ -29,6 +29,7 @@ const DEF_RANGES = [15, 16, 17, 18, 20, 30, 35, 40, 50, 60, 70, 80, 90, 100].map
 let cfg = { ranges: DEF_RANGES, from: 2, to: 254, user: 'root', password: '', passwords: [], multi: false, port: 22, pin: '', listen_port: 8091, aps: [] };
 const ipPass = {}; // الباسورد اللي نجح لكل أكسس
 const ipUser = {}; // اسم المستخدم اللي نجح لكل أكسس
+let lastGoodUser = ''; // آخر يوزر نجح — نجرّبه الأول على باقي الأجهزة (عشان مانبطّأش)
 const reachable = new Set(); // أكسسات بتتوصل بشكل مباشر (ممكن نستخدمها كجسر)
 const relayVia = {};          // أكسس مش بيتوصل -> أكسس جسر على نفس الشبكة
 const rangeBridge = {};       // شبكة -> جسر عرفنا إنه شغّال عليها (نجرّبه الأول للباقي)
@@ -135,14 +136,14 @@ async function sshRun(ip, cmd, stdin, timeout = 12000, bridge = false) {
   const goodP = ipPass[ip];
   if (goodP !== undefined) { pl = [goodP, ...pl.filter(p => p !== goodP)]; }
   let ul = userList();
-  const goodU = ipUser[ip];
+  const goodU = ipUser[ip] || lastGoodUser;  // جرّب اليوزر المعروف لجهاز ده، وإلا آخر يوزر نجح عموماً
   if (goodU) { ul = [goodU, ...ul.filter(u => u !== goodU)]; }
   let r, tries = 0;
   for (const user of ul) {
     for (const pw of pl) {
       tries++;
       r = await sshOne(ip, cmd, stdin, timeout, pw, null, user);
-      if (r.ok) { ipPass[ip] = pw; ipUser[ip] = user; reachable.add(ip); return r; }
+      if (r.ok) { ipPass[ip] = pw; ipUser[ip] = user; lastGoodUser = user; reachable.add(ip); return r; }
       const raw = String(r.raw || '');
       const authFail = /Auth|USERAUTH|All configured authentication/i.test(raw);
       if (!authFail) {
