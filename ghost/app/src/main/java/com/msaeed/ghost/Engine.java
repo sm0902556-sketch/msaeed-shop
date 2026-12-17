@@ -84,6 +84,7 @@ public class Engine {
     // الباسورد اللي نجح لكل أكسس، عشان مانجربش كل الباسوردات كل مرة
     private final Map<String,String> ipPass = new ConcurrentHashMap<>();
     private final Map<String,String> ipUser = new ConcurrentHashMap<>();   // اسم المستخدم اللي نجح لكل أكسس
+    private final Map<String,Integer> ipPort = new ConcurrentHashMap<>();   // بورت SSH اللي الجهاز رد عليه وقت الاستكشاف
     private volatile String[] lastGoodCred = null;   // آخر (يوزر+باسورد) نجح — نجرّبه الأول على باقي الأجهزة (عشان مانبطّأش)
     private final Set<String> reachable = java.util.concurrent.ConcurrentHashMap.newKeySet(); // أكسسات بتتوصل مباشر (ممكن نستخدمها كجسر)
     private final Map<String,String> relayVia = new ConcurrentHashMap<>();                     // أكسس مقطوع -> جسر على نفس الشبكة
@@ -236,6 +237,11 @@ public class Engine {
             ipPass.clear();
         }
         for (String k : new String[]{"from", "to", "port", "mt_port"}) if (n.optInt(k) > 0) cfg.put(k, n.optInt(k));
+        if (n.has("ssh_ports")) {
+            JSONArray pin = n.optJSONArray("ssh_ports"), pout = new JSONArray();
+            if (pin != null) for (int i = 0; i < pin.length(); i++) { int p = pin.optInt(i, 0); if (p > 0 && p < 65536) pout.put(p); }
+            cfg.put("ssh_ports", pout); ipPort.clear();
+        }
         if (n.has("mt_on")) cfg.put("mt_on", n.optBoolean("mt_on"));
         if (n.has("mt_ip")) cfg.put("mt_ip", n.optString("mt_ip").trim());
         if (n.has("mt_user")) cfg.put("mt_user", n.optString("mt_user").trim());
@@ -321,7 +327,7 @@ public class Engine {
         int tries = 0;
         for (String[] c : creds) {
             tries++;
-            Res rr = sshOne(r, ip, cmd, stdin, timeout, c[1], ip, cfg.optInt("port", 22), c[0]);
+            Res rr = sshOne(r, ip, cmd, stdin, timeout, c[1], ip, ipPort.getOrDefault(ip, cfg.optInt("port", 22)), c[0]);
             if (rr.ok) { ipPass.put(ip, c[1]); ipUser.put(ip, c[0]); lastGoodCred = new String[]{ c[0], c[1] }; reachable.add(ip); return rr; }
             String raw = String.valueOf(rr.raw);
             boolean authFail = raw.contains("Auth fail") || raw.contains("Auth cancel") || raw.contains("USERAUTH");
@@ -444,6 +450,28 @@ public class Engine {
         return out;
     }
 
+    // بورتات SSH اللي نجرّبها في الاستكشاف (افتراضي بورت الإعدادات، وتقدر تضيف غيره)
+    private List<Integer> sshPorts() {
+        List<Integer> out = new ArrayList<>();
+        out.add(cfg.optInt("port", 22));
+        JSONArray a = cfg.optJSONArray("ssh_ports");
+        if (a != null) for (int i = 0; i < a.length(); i++) { int p = a.optInt(i, 0); if (p > 0 && p < 65536 && !out.contains(p)) out.add(p); }
+        return out;
+    }
+    // يجرّب بورتات SSH ويفتكر لكل جهاز البورت اللي رد عليه — نكتشف وندخل في نفس الوقت
+    private List<String> probeSshAll(List<String> ips, final List<Integer> ports, int threads, int timeout) throws Exception {
+        List<Integer> res = pool(ips, threads, ip -> {
+            for (int p : ports) {
+                try (Socket so = new Socket()) { so.connect(new InetSocketAddress(ip, p), timeout); return p; }
+                catch (Exception e) {}
+            }
+            return 0;
+        });
+        List<String> found = new ArrayList<>();
+        for (int i = 0; i < ips.size(); i++) { int p = res.get(i) == null ? 0 : res.get(i); if (p > 0) { found.add(ips.get(i)); ipPort.put(ips.get(i), p); } }
+        return found;
+    }
+
     private List<String> probeAll(List<String> ips, int port, int threads, int timeout) throws Exception {
         List<Boolean> res = pool(ips, threads, ip -> {
             try (Socket so = new Socket()) { so.connect(new InetSocketAddress(ip, port), timeout); return true; }
@@ -488,16 +516,16 @@ public class Engine {
         }
         // الفحص الشامل: يلف على كل الرينج (لفّتين، التانية للأجهزة الأبطأ) + Neighbors + اللي اتفكر
         final List<String> ips = ipsOf(ranges);
-        final int port = cfg.optInt("port", 22);
         progress("بيلف على كل الرينج", ips.size());
-        // لفّتين بس (مش 3) عشان الوقت
-        List<String> found = probeAll(ips, port, 128, 2000);
+        // لفّتين بس (مش 3) عشان الوقت — ونكتشف بورت SSH وندخل بيه في نفس الوقت
+        List<Integer> ports = sshPorts();
+        List<String> found = probeSshAll(ips, ports, 128, 2000);
         Set<String> got = new HashSet<>(found);
         List<String> rest = new ArrayList<>();
         for (String ip : ips) if (!got.contains(ip)) rest.add(ip);
         if (!rest.isEmpty()) {
             progress("بحث تاني للأجهزة الأبطأ (لقيت " + found.size() + ")", rest.size());
-            found.addAll(probeAll(rest, port, 128, 4000));
+            found.addAll(probeSshAll(rest, ports, 128, 4000));
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);

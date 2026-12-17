@@ -29,7 +29,20 @@ const DEF_RANGES = [15, 16, 17, 18, 20, 30, 35, 40, 50, 60, 70, 80, 90, 100].map
 let cfg = { ranges: DEF_RANGES, from: 2, to: 254, user: 'root', password: '', passwords: [], multi: false, port: 22, pin: '', listen_port: 8091, aps: [] };
 const ipPass = {}; // الباسورد اللي نجح لكل أكسس
 const ipUser = {}; // اسم المستخدم اللي نجح لكل أكسس
+const ipPort = {}; // بورت SSH اللي الجهاز رد عليه وقت الاستكشاف — ندخل بيه على طول
 let lastGoodCred = null; // آخر (يوزر+باسورد) نجح — نجرّبه الأول على باقي الأجهزة (عشان مانبطّأش)
+// بورتات SSH اللي نجرّبها في الاستكشاف (افتراضي بورت الإعدادات بس، وتقدر تضيف غيره زي 2222)
+function sshPorts() {
+  const main = +cfg.port || 22;
+  const out = [main];
+  for (const p of (cfg.ssh_ports || [])) { const n = +p; if (n > 0 && n < 65536 && !out.includes(n)) out.push(n); }
+  return out;
+}
+// يجرّب بورتات SSH بالترتيب ويرجّع أول بورت مفتوح (أو 0)
+async function probeSsh(ip, ports, timeout) {
+  for (const p of ports) { if (await probe(ip, p, timeout)) return p; }
+  return 0;
+}
 const reachable = new Set(); // أكسسات بتتوصل بشكل مباشر (ممكن نستخدمها كجسر)
 const relayVia = {};          // أكسس مش بيتوصل -> أكسس جسر على نفس الشبكة
 const rangeBridge = {};       // شبكة -> جسر عرفنا إنه شغّال عليها (نجرّبه الأول للباقي)
@@ -187,7 +200,7 @@ function sshOne(ip, cmd, stdin, timeout, pass, sock, user) {
         tryKeyboard: true, readyTimeout: timeout,
         algorithms: { kex: { append: ['diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'] } }
       };
-      if (sock) opts.sock = sock; else { opts.host = ip; opts.port = +cfg.port || 22; }
+      if (sock) opts.sock = sock; else { opts.host = ip; opts.port = ipPort[ip] || +cfg.port || 22; }
       c.connect(opts);
     } catch (e) { fin(e); }
   });
@@ -249,17 +262,18 @@ async function discover(ranges, fast) {
   }
   // الفحص الشامل: يلف على كل الرينج (لفّتين، التانية للأجهزة الأبطأ) + المايكروتك + اللي اتفكر
   const ips = ipsOf(ranges);
-  const port = +cfg.port || 22;
+  const ports = sshPorts();
   progress = { busy: true, text: 'بيلف على كل الرينج', done: 0, total: ips.length };
   // عدد اتصالات كبير عشان كل رينج يخلص في دفعة واحدة تقريباً (البروب مجرد فتح اتصال، رخيص)
   // لفّتين بس (مش 3) عشان الوقت: الأولى سريعة، والتانية بمهلة أطول للأجهزة الأبطأ
-  const r1 = await pool(ips, 128, ip => probe(ip, port, 2000));
-  const found = ips.filter((_, i) => r1[i]);
+  // بنكتشف وندخل في نفس الوقت: نفتكر لكل جهاز بورت SSH اللي رد عليه عشان ندخله أسرع
+  const r1 = await pool(ips, 128, ip => probeSsh(ip, ports, 2000));
+  const found = []; ips.forEach((ip, i) => { if (r1[i]) { found.push(ip); ipPort[ip] = r1[i]; } });
   let rest = ips.filter((_, i) => !r1[i]);
   if (rest.length) {
     progress = { busy: true, text: `بحث تاني للأجهزة الأبطأ (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r2 = await pool(rest, 128, ip => probe(ip, port, 4000));
-    found.push(...rest.filter((_, i) => r2[i]));
+    const r2 = await pool(rest, 128, ip => probeSsh(ip, ports, 4000));
+    rest.forEach((ip, i) => { if (r2[i]) { found.push(ip); ipPort[ip] = r2[i]; } });
   }
   const all = [...new Set([...found, ...mt, ...prev])].sort(ipSort);
   cfg.aps = cfg.aps.filter(ip => !set.has(rangeOf(ip))).concat(all).sort(ipSort);
@@ -748,6 +762,10 @@ const server = http.createServer(async (req, res) => {
           for (const k in ipPass) delete ipPass[k];
         }
         for (const k of ['from', 'to', 'port', 'listen_port', 'mt_port']) if (+n[k]) cfg[k] = +n[k];
+        if (Array.isArray(n.ssh_ports)) {
+          cfg.ssh_ports = [...new Set(n.ssh_ports.map(x => +x).filter(p => p > 0 && p < 65536))];
+          for (const k in ipPort) delete ipPort[k];  // البورتات اتغيّرت — ننسى الكاش
+        }
         save();
       }
       {
