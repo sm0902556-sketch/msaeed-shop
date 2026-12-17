@@ -165,6 +165,7 @@ html[data-mode=light][data-ui=app] .card{box-shadow:0 4px 18px rgba(0,0,0,.08)}
     <div style="font-size:12px;color:var(--mut);margin-top:4px">السريع للمتابعة بسرعة؛ لو حسيت إنه فوّت أكسس استخدم الشامل.</div>
     <button class="btn big" style="margin-top:8px;background:linear-gradient(135deg,#ffcc80,#ffb74d)" id="probBtn" onclick="doScan(true)">🩺 دوّر على المشاكل</button>
     <button class="btn ghost" id="probFastBtn" style="margin-top:8px" onclick="doScan(true,true)">⚡ دوّر على المشاكل (سريع - من المايكروتك)</button>
+    <button class="btn ghost" id="portBtn" style="margin-top:8px" onclick="portScanRanges()">🔌 اكتشف البورتات (SSH / Telnet / ويب)</button><div id="portRes" style="margin-top:8px"></div>
     <button class="btn ghost" id="rbRangesBtn" style="margin-top:8px;color:var(--bad);border-color:var(--line)" onclick="rebootAllRanges()">🔁 رستارت لكل الرينجات</button><div id="rbRangesLog" style="margin-top:8px"></div>
     <button class="btn ghost" id="v6Btn" style="margin-top:8px" onclick="lockV6Ranges()">🔒 قفل IPv6 + ريستارت لكل الرينجات</button><div id="v6Log" style="margin-top:8px"></div>
     <div class="mut" style="font-size:12px;margin-top:8px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
@@ -472,7 +473,18 @@ async function withProgress(boxId,btns,fn){
 }
 const sec=ms=>{ms=+ms||0;const s=Math.round(ms/1000);return s<60?s+' ثانية':Math.floor(s/60)+' دقيقة'};
 
-function clearOutputs(keep){['scanRes','cdRes','discRangesRes','rbRangesLog','v6Log'].forEach(id=>{if(id!==keep){const el=$(id);if(el)el.innerHTML=''}})}
+function clearOutputs(keep){['scanRes','cdRes','discRangesRes','rbRangesLog','v6Log','portRes'].forEach(id=>{if(id!==keep){const el=$(id);if(el)el.innerHTML=''}})}
+async function portScanRanges(){
+  const ranges=picked('scanChips');if(!ranges.length)return toast('اختار رينج واحد على الأقل');
+  clearOutputs('portRes');
+  let j;try{j=await withProgress('portRes',['portBtn'],()=>api('port_scan',{ranges}))}catch(e){return}
+  if(j.error)return toast(j.error);
+  const r=j.results||[];const PN={22:'SSH',23:'Telnet',80:'ويب',443:'ويب آمن',8080:'ويب 8080'};
+  if(!r.length){$('portRes').innerHTML='<div class="diag warn">مالقيتش أجهزة فاتح عليها بورتات في الرينجات دي</div>';return}
+  const ssh=r.filter(x=>x.ports.includes(22)).length,tel=r.filter(x=>x.ports.includes(23)).length,web=r.filter(x=>x.ports.includes(80)||x.ports.includes(443)).length;
+  let h='<div class="diag ok">🔌 لقيت '+r.length+' جهاز — '+ssh+' SSH · '+tel+' Telnet · '+web+' ويب</div>';
+  for(const x of r){const names=(x.ports||[]).map(p=>PN[p]||p).join(' · ');h+='<div class="apcard" style="margin-top:6px"><b class="ltr">'+esc(x.ip)+'</b> — '+esc(names)+'</div>';}
+  $('portRes').innerHTML=h;}
 async function doScan(focus,fast){
   const ranges=picked('scanChips');if(!ranges.length)return toast('اختار رينج واحد على الأقل');
   clearOutputs('scanRes');

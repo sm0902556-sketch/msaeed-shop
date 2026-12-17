@@ -424,6 +424,24 @@ function parseV6(r) {
 }
 
 // الخطوة 1: يفحص الرينج ويرجّع الأجهزة اللي فيها IPv6 مفتوح (عشان نعرضها قبل التنفيذ)
+// اكتشاف البورتات: يقول كل جهاز فاتح عنده أنهي بورتات (SSH/Telnet/ويب)
+const PORT_NAMES = { 22: 'SSH', 23: 'Telnet', 80: 'ويب', 443: 'ويب آمن', 8080: 'ويب 8080' };
+async function portScan(ranges, ports) {
+  const list = (Array.isArray(ports) && ports.length ? ports : [22, 23, 80, 443]).map(Number).filter(p => p > 0 && p < 65536);
+  const ips = ipsOf(ranges);
+  progress = { busy: true, text: 'بكتشف البورتات', done: 0, total: ips.length };
+  let done = 0;
+  const found = [];
+  await pool(ips, 128, async ip => {
+    const open = [];
+    for (const p of list) { if (await probe(ip, p, 1200)) open.push(p); }
+    progress.done = ++done;
+    if (open.length) found.push({ ip, ports: open });
+  });
+  found.sort((a, b) => (+a.ip.split('.')[3] || 0) - (+b.ip.split('.')[3] || 0));
+  return found;
+}
+
 async function scanV6(ranges) {
   const targets = await discover(ranges);
   progress = { busy: true, text: 'بفحص IPv6', done: 0, total: targets.length };
@@ -755,6 +773,7 @@ const server = http.createServer(async (req, res) => {
     case '/api/mt_fix': return guard(res, () => mtFix(b.mac));
     case '/api/install': return guard(res, async () => ({ results: await install(ranges, !!b.remove) }));
     case '/api/scan_v6': return guard(res, async () => ({ results: await scanV6(ranges) }));
+    case '/api/port_scan': return guard(res, async () => ({ results: await portScan(ranges, b.ports) }));
     case '/api/lock_v6': return guard(res, async () => ({ results: await lockV6(ranges, b.ips) }));
   }
   send(res, { error: 'not found' }, 404);

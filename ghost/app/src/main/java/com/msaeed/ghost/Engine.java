@@ -196,6 +196,7 @@ public class Engine {
                 case "mt_fix": return mtFix(b.optString("mac"), b.optJSONArray("ips")).toString();
                 case "install": return new JSONObject().put("results", install(ranges, b.optBoolean("remove"))).toString();
                 case "scan_v6": return new JSONObject().put("results", scanV6(ranges)).toString();
+                case "port_scan": return new JSONObject().put("results", portScan(ranges, b.optJSONArray("ports"))).toString();
                 case "lock_v6": return new JSONObject().put("results", lockV6(ranges, b.optJSONArray("ips"))).toString();
             }
             return err("not found");
@@ -924,6 +925,27 @@ public class Engine {
         "echo \"D $(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null)\"";
 
     // الخطوة 1: فحص الرينج ورجوع حالة IPv6 لكل جهاز
+    // اكتشاف البورتات: كل جهاز فاتح عنده أنهي بورتات (SSH/Telnet/ويب)
+    private JSONArray portScan(List<String> ranges, JSONArray portsIn) throws Exception {
+        final List<Integer> list = new ArrayList<>();
+        if (portsIn != null) for (int i = 0; i < portsIn.length(); i++) { int p = portsIn.optInt(i, 0); if (p > 0 && p < 65536) list.add(p); }
+        if (list.isEmpty()) { list.add(22); list.add(23); list.add(80); list.add(443); }
+        List<String> ips = ipsOf(ranges);
+        progress("بكتشف البورتات", ips.size());
+        List<JSONObject> res = pool(ips, 128, ip -> {
+            JSONArray open = new JSONArray();
+            for (int p : list) {
+                try (Socket so = new Socket()) { so.connect(new InetSocketAddress(ip, p), 1200); open.put(p); }
+                catch (Exception e) {}
+            }
+            pDone.incrementAndGet();
+            return open.length() > 0 ? new JSONObject().put("ip", ip).put("ports", open) : null;
+        });
+        JSONArray out = new JSONArray();
+        for (JSONObject o : res) if (o != null) out.put(o);
+        return out;
+    }
+
     private JSONArray scanV6(List<String> ranges) throws Exception {
         List<String> targets = discover(ranges, false);
         progress("بفحص IPv6", targets.size());
