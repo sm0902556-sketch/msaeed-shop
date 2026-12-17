@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#14110a">
 <script>/* الثيم قبل ما الصفحة تترسم */
-const THEMES={gold:["دهبي","#e0b84c","#f5d77e","#8a6610"],blue:["أزرق","#4c9be0","#8cc4f5","#1f5f9e"],green:["أخضر","#4cc27a","#8ee6ad","#1d7a45"],purple:["بنفسجي","#a77ce0","#cfb2f5","#6a3fa8"],red:["أحمر","#e0605c","#f59c98","#a8302c"],teal:["فيروزي","#3cc8c0","#8ee8e2","#157a74"]};
-function applyTheme(){let t="gold",m="dark";try{t=localStorage.getItem("theme")||t;m=localStorage.getItem("mode")||m}catch(e){}const T=THEMES[t]||THEMES.gold,r=document.documentElement;r.dataset.mode=m;let ui="classic";try{ui=localStorage.getItem("ui")||ui}catch(e){}r.dataset.ui=ui;r.style.setProperty("--gold",T[1]);r.style.setProperty("--gold2",m==="light"?T[3]:T[2]);const mc=document.querySelector("meta[name=theme-color]");if(mc)mc.content=m==="light"?"#ffffff":"#14110a"}
+const THEMES={purple:["بنفسجي","#a855f7","#d8b4fe","#7c3aed"],gold:["دهبي","#e0b84c","#f5d77e","#8a6610"],blue:["أزرق","#4c9be0","#8cc4f5","#1f5f9e"],green:["أخضر","#4cc27a","#8ee6ad","#1d7a45"],red:["أحمر","#e0605c","#f59c98","#a8302c"],teal:["فيروزي","#3cc8c0","#8ee8e2","#157a74"]};
+function applyTheme(){let t="purple",m="dark";try{t=localStorage.getItem("theme")||t;m=localStorage.getItem("mode")||m}catch(e){}const T=THEMES[t]||THEMES.purple,r=document.documentElement;r.dataset.mode=m;r.dataset.ui="modern";r.style.setProperty("--gold",T[1]);r.style.setProperty("--gold2",m==="light"?T[3]:T[2]);const mc=document.querySelector("meta[name=theme-color]");if(mc)mc.content=m==="light"?"#ffffff":"#0c0a14"}
 applyTheme();
 </script>
 <title>فحص عميل معلق - المبرمج محمد سعيد</title>
@@ -131,6 +131,41 @@ summary{font-weight:600}
 html[data-mode=light] .card{box-shadow:0 4px 18px rgba(0,0,0,.07)}
 html[data-mode=light] .gh{box-shadow:0 2px 10px rgba(0,0,0,.05)}
 html[data-mode=light] .btn{box-shadow:0 2px 9px rgba(0,0,0,.08)}
+
+/* ===== التصميم العصري (modern) ===== */
+:root{--bg:#0c0a14;--card:#1b1726;--line:rgba(168,85,247,.18);--txt:#f1edf9;--mut:#9a93ad;--in:#0a0812;--nav:#141020;--hd:#1b1726;--soft:#241d33;--on:#fff;--bad:#fb7185;--warn:#fbbf24;--ok:#a3e635;--info:#60a5fa;--mag:#c026d3}
+html[data-mode=light]{--bg:#f3f0fa;--card:#ffffff;--line:rgba(124,58,237,.16);--txt:#1a1726;--mut:#6b6480;--in:#f6f3fc;--nav:#ffffff;--hd:#ffffff;--soft:#efe8fb;--on:#fff}
+body{background:radial-gradient(820px 480px at 92% -8%,rgba(168,85,247,.22),transparent 60%),radial-gradient(680px 500px at 0% 14%,rgba(192,38,211,.12),transparent 55%),var(--bg);background-attachment:fixed}
+main{max-width:480px;padding:12px 14px 96px}
+header{background:transparent;border-bottom:0;padding:12px 6px 4px}
+.logo{width:48px;height:48px;border-radius:15px;background:var(--gold);background:linear-gradient(135deg,var(--gold),var(--mag));color:#fff;font-size:23px;box-shadow:0 6px 20px rgba(168,85,247,.4)}
+header h1{color:var(--txt)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.42)}
+html[data-mode=light] .card{box-shadow:0 8px 24px rgba(90,50,170,.09)}
+.card h3{color:var(--gold2)}
+.btn{border-radius:14px;color:#fff;background:var(--gold);background:linear-gradient(135deg,var(--gold),var(--mag));box-shadow:0 6px 18px rgba(168,85,247,.3)}
+.btn.big{border-radius:16px}
+.btn.ghost{background:transparent;color:var(--gold2);border:1px solid var(--line);box-shadow:none}
+.btn.red{background:#e11d48;background:linear-gradient(135deg,#fb7185,#e11d48);color:#fff;box-shadow:0 6px 18px rgba(225,29,72,.28)}
+input,textarea{background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:14px}
+html[data-mode=light] input,html[data-mode=light] textarea{background:var(--in)}
+.chip{border-radius:20px;border:1px solid var(--line);color:var(--mut);background:transparent}
+.chip.on{background:var(--gold);background:linear-gradient(135deg,var(--gold),var(--mag));color:#fff;border-color:transparent;box-shadow:0 3px 12px rgba(168,85,247,.32)}
+.stat{border-radius:17px;background:var(--in);background:linear-gradient(180deg,rgba(168,85,247,.1),rgba(0,0,0,.16));border:1px solid var(--line)}
+.stat b{color:var(--gold2);font-size:28px}
+.gh{border-radius:16px}.diag{border-radius:14px}details{border-radius:14px}
+nav button.on{background:var(--gold);background:linear-gradient(135deg,var(--gold),var(--mag));color:#fff;border-color:transparent}
+/* هيرو */
+.hero{border-radius:24px;padding:19px 20px;margin-bottom:14px;position:relative;overflow:hidden;color:#fff;background:#8b2fd6;background:linear-gradient(130deg,var(--gold),var(--mag))}
+.hero::before{content:"";position:absolute;top:-42px;left:-32px;width:175px;height:175px;border-radius:50%;background:rgba(255,255,255,.12)}
+.hero h2{font-size:21px;font-weight:800;margin:0 0 6px;position:relative}
+.hero p{font-size:13px;opacity:.92;line-height:1.7;margin:0;position:relative;max-width:80%}
+.hero .ver{display:inline-block;background:rgba(255,255,255,.22);border-radius:12px;padding:4px 12px;font-size:12px;font-weight:700;margin-top:11px;position:relative}
+.hero .hl{position:absolute;top:18px;left:18px;width:54px;height:54px;border-radius:16px;background:rgba(255,255,255,.18);display:grid;place-items:center;font-weight:900;font-size:24px}
+/* نڤ بار تحت */
+html[data-ui=modern] nav{position:fixed;top:auto;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;background:var(--nav);border-top:1px solid var(--line);border-bottom:0;gap:7px;padding:9px 10px calc(9px + env(safe-area-inset-bottom));box-shadow:0 -6px 22px rgba(0,0,0,.32)}
+html[data-ui=modern] nav button{border:0;border-radius:14px;font-weight:600;font-size:14px;padding:12px 4px}
+html[data-ui=modern] footer{padding-bottom:96px}
 </style>
 </head>
 <body>
@@ -168,11 +203,11 @@ html[data-mode=light] .btn{box-shadow:0 2px 9px rgba(0,0,0,.08)}
 <main>
 
 <section id="t-scan">
-  <div class="card">
-    <h3>🔎 تشخيص عميل</h3>
-    <div style="font-size:13px;color:var(--mut);margin-bottom:8px">للعميل اللي بيشتكي من «متصل ولا يتوفر إنترنت»: اكتب الماك بتاعه، أو الـ IP، أو اسم الكارت (لو المايكروتك شغّال في الإعدادات).</div>
-    <div class="row"><input id="cq" placeholder="ماك أو IP أو اسم الكارت" onkeydown="if(event.key==='Enter')clientDiag()"><button class="btn" style="flex:0 0 auto" id="cdBtn" onclick="clientDiag()">تشخيص</button></div>
-    <div id="cdProg"></div><div id="cdRes"></div>
+  <div class="hero">
+    <div class="hl">M</div>
+    <h2>فحص عميل معلق</h2>
+    <p>بيصطاد العملاء المعلّقين على الأكسسات ويطردهم فعلاً — حتى اللي الـ SSH مقفول فيها (عن طريق الويب).</p>
+    <span class="ver">المبرمج محمد سعيد — 01123840671</span>
   </div>
   <div class="card">
     <h3>📡 اختار الرينجات والفحص</h3>
@@ -189,6 +224,12 @@ html[data-mode=light] .btn{box-shadow:0 2px 9px rgba(0,0,0,.08)}
     <div style="font-size:12px;color:var(--mut);margin-top:6px">السريع للمتابعة بسرعة؛ لو حسيت إنه فوّت أكسس استخدم الشامل.</div>
     <div class="mut" style="font-size:12px;margin-top:10px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
     <div id="scanProg"></div>
+  </div>
+  <div class="card">
+    <h3>🔎 تشخيص عميل (دوّر على عميل معيّن)</h3>
+    <div style="font-size:13px;color:var(--mut);margin-bottom:8px">للعميل اللي بيشتكي من «متصل ولا يتوفر إنترنت»: اكتب الماك بتاعه، أو الـ IP، أو اسم الكارت (لو المايكروتك شغّال في الإعدادات).</div>
+    <div class="row"><input id="cq" placeholder="ماك أو IP أو اسم الكارت" onkeydown="if(event.key==='Enter')clientDiag()"><button class="btn" style="flex:0 0 auto" id="cdBtn" onclick="clientDiag()">تشخيص</button></div>
+    <div id="cdProg"></div><div id="cdRes"></div>
   </div>
   <div class="card">
     <h3>🩺 أدوات تانية</h3>
