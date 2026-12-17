@@ -175,25 +175,32 @@ html[data-mode=light] .btn{box-shadow:0 2px 9px rgba(0,0,0,.08)}
     <div id="cdProg"></div><div id="cdRes"></div>
   </div>
   <div class="card">
-    <h3>اختار الرينجات اللي هتتفحص</h3>
+    <h3>📡 اختار الرينجات والفحص</h3>
     <div style="font-size:13px;color:var(--mut);margin-bottom:8px">دوس على الرينج عشان تختاره (هيبقى دهبي)، ودوس تاني عشان تشيله.</div>
     <div id="scanChips" class="chips"></div>
     <div class="row" style="margin-top:10px"><input id="newRange" placeholder="رينج جديد: 192.168.55" inputmode="decimal" onkeydown="if(event.key==='Enter')addRange()"><button class="btn" style="flex:0 0 auto" onclick="addRange()">➕ إضافة</button></div>
     <button class="btn ghost" id="discRangesBtn" style="margin-top:8px" onclick="discRanges()">🧭 استكشاف الرينجات من المايكروتك (Neighbors)</button><div id="discRangesRes" style="margin-top:8px"></div>
     <div class="mini"><a onclick="allChips('scanChips',1)">تحديد الكل</a>·<a onclick="allChips('scanChips',0)">إلغاء الكل</a></div>
-    <div style="font-size:13px;color:var(--mut);line-height:1.7;margin-top:10px">
-      <b style="color:var(--gold2)">الفحص الشامل</b> بيجمع الطريقتين عشان مايفوّتش أكسس: بياخد الأكسسات من المايكروتك (Neighbors) + بيلف على كل الرينج من .2 لـ .254 (3 لفّات، الأخيرة للأجهزة البطيئة). وأي أكسس يلاقيه بيفضل يفتكره بعد كده.
+    <div style="font-size:13px;color:var(--mut);line-height:1.7;margin-top:12px">
+      <b style="color:var(--gold2)">الفحص الشامل</b> بيجمع الطريقتين عشان مايفوّتش أكسس: بياخد الأكسسات من المايكروتك (Neighbors) + بيلف على كل الرينج من .2 لـ .254، ويوصل اللي الـ SSH مقفول فيه عن طريق الويب كمان. وأي أكسس يلاقيه بيفضل يفتكره بعد كده.
     </div>
     <button class="btn big" style="margin-top:10px" id="scanBtn" onclick="doScan()">🔍 ابدأ الفحص الشامل</button>
     <button class="btn ghost" id="scanFastBtn" style="margin-top:8px" onclick="doScan(false,true)">⚡ فحص سريع (من المايكروتك بس)</button>
-    <div style="font-size:12px;color:var(--mut);margin-top:4px">السريع للمتابعة بسرعة؛ لو حسيت إنه فوّت أكسس استخدم الشامل.</div>
-    <button class="btn big" style="margin-top:8px;background:linear-gradient(135deg,#ffcc80,#ffb74d)" id="probBtn" onclick="doScan(true)">🩺 دوّر على المشاكل</button>
+    <div style="font-size:12px;color:var(--mut);margin-top:6px">السريع للمتابعة بسرعة؛ لو حسيت إنه فوّت أكسس استخدم الشامل.</div>
+    <div class="mut" style="font-size:12px;margin-top:10px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
+    <div id="scanProg"></div>
+  </div>
+  <div class="card">
+    <h3>🩺 أدوات تانية</h3>
+    <button class="btn big" style="background:linear-gradient(135deg,#ffcc80,#ffb74d)" id="probBtn" onclick="doScan(true)">🩺 دوّر على المشاكل</button>
     <button class="btn ghost" id="probFastBtn" style="margin-top:8px" onclick="doScan(true,true)">⚡ دوّر على المشاكل (سريع - من المايكروتك)</button>
     <button class="btn ghost" id="portBtn" style="margin-top:8px" onclick="portScanRanges()">🔌 اكتشف البورتات (SSH / Telnet / ويب)</button><div id="portRes" style="margin-top:8px"></div>
-    <button class="btn ghost" id="rbRangesBtn" style="margin-top:8px;color:var(--bad);border-color:var(--line)" onclick="rebootAllRanges()">🔁 رستارت لكل الرينجات</button><div id="rbRangesLog" style="margin-top:8px"></div>
-    <button class="btn ghost" id="v6Btn" style="margin-top:8px" onclick="lockV6Ranges()">🔒 قفل IPv6 + ريستارت لكل الرينجات</button><div id="v6Log" style="margin-top:8px"></div>
-    <div class="mut" style="font-size:12px;margin-top:8px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
-    <div id="scanProg"></div>
+  </div>
+  <div class="card" style="border-color:var(--bad)">
+    <h3 style="color:var(--bad)">⚠️ إجراءات على كل الرينج</h3>
+    <div style="font-size:13px;color:var(--mut);margin-bottom:10px">دي بتعمل ريستارت للأجهزة والنت هيقف لحظة — استخدمها بحذر.</div>
+    <button class="btn ghost" id="rbRangesBtn" style="color:var(--bad);border-color:var(--bad)" onclick="rebootAllRanges()">🔁 رستارت لكل الرينجات</button><div id="rbRangesLog" style="margin-top:8px"></div>
+    <button class="btn ghost" id="v6Btn" style="margin-top:8px;color:var(--bad);border-color:var(--bad)" onclick="lockV6Ranges()">🔒 قفل IPv6 + ريستارت لكل الرينجات</button><div id="v6Log" style="margin-top:8px"></div>
   </div>
   <div id="scanRes"></div>
 </section>
