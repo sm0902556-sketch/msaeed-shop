@@ -15,8 +15,10 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -89,6 +91,8 @@ public class Engine {
     private final Set<String> reachable = java.util.concurrent.ConcurrentHashMap.newKeySet(); // أكسسات بتتوصل مباشر (ممكن نستخدمها كجسر)
     private final Map<String,String> relayVia = new ConcurrentHashMap<>();                     // أكسس مقطوع -> جسر على نفس الشبكة
     private final Map<String,String> rangeBridge = new ConcurrentHashMap<>();                   // شبكة -> جسر عرفنا إنه شغّال عليها
+    private final Set<String> webReach = java.util.concurrent.ConcurrentHashMap.newKeySet();    // أكسسات اتوصلنا لها بالويب (الـ SSH مقفول فيها)
+    static final String NULL_SID = "00000000000000000000000000000000";
     private List<String> pickBridges(String target) {
         // كل الجيران اللي بنوصلهم على نفس الشبكة — نجرّبهم واحد ورا التاني لحد ما واحد يعدّينا
         List<String> out = new ArrayList<>();
@@ -588,9 +592,9 @@ public class Engine {
         "done\n" +
         "true\n";
 
-    static class Sta { String iface, mac, signal, ip, host; int inactive, connected; boolean wired; }
+    static class Sta { String iface, mac, signal, ip, host; int inactive, connected; boolean wired, web; }
     static class Iface { String br; int port; }
-    static class AP { String ip, host = "", err = ""; boolean ok, installed, running; int gver; long up; double load; int memA, memT, hapd, derr, wifi = -1; Map<String, Iface> ifaces = new LinkedHashMap<>(); List<Sta> st = new ArrayList<>(); Map<String, Integer> fdb = new HashMap<>(); }
+    static class AP { String ip, host = "", err = ""; boolean ok, installed, running, web; int gver; long up; double load; int memA, memT, hapd, derr, wifi = -1; Map<String, Iface> ifaces = new LinkedHashMap<>(); List<Sta> st = new ArrayList<>(); Map<String, Integer> fdb = new HashMap<>(); }
 
     static AP parse(Res r) {
         AP ap = new AP(); ap.ip = r.ip; ap.ok = r.ok; ap.err = r.err;
@@ -628,6 +632,7 @@ public class Engine {
         JSONObject o = new JSONObject();
         o.put("iface", s.iface); o.put("mac", s.mac); o.put("inactive", s.inactive); o.put("signal", s.signal);
         o.put("connected", s.connected); o.put("wired", s.wired); o.put("ip", s.ip); o.put("host", s.host);
+        o.put("web", s.web);
         return o;
     }
 
@@ -647,10 +652,16 @@ public class Engine {
             all.addAll(prev); List<String> l = new ArrayList<>(all); Collections.sort(l, Engine::ipCmp);
             cfg.put("aps", new JSONArray(l)); save();
         }
-        progress("بفحص الأكسسات", targets.size());
-        List<Res> res = pool(targets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
+        // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نروح عليه بالويب (ubus)
+        progress("بفصل أجهزة الـ SSH عن الويب", targets.size());
+        List<String> sshTargets = probeSshAll(targets, sshPorts(), 128, 2000);
+        Set<String> sshSet = new HashSet<>(sshTargets);
+        List<String> webTargets = new ArrayList<>();
+        for (String ip : targets) if (!sshSet.contains(ip)) webTargets.add(ip);
+        progress("بفحص الأكسسات", sshTargets.size());
+        List<Res> res = pool(sshTargets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
         // الأجهزة اللي اتأخرت في الرد (timeout) غالباً من الزحمة — نعيد المحاولة عليها مرة واحدة بهدوء
-        final List<String> tg2 = targets;
+        final List<String> tg2 = sshTargets;
         List<Integer> slow = new ArrayList<>();
         for (int i = 0; i < res.size(); i++) {
             Res x = res.get(i);
@@ -666,15 +677,36 @@ public class Engine {
         List<AP> ok = new ArrayList<>();
         JSONArray failed = new JSONArray(), apList = new JSONArray();
         int installed = 0;
-        for (int i = 0; i < targets.size(); i++) {
+        for (int i = 0; i < sshTargets.size(); i++) {
             Res r = res.get(i);
-            if (r == null) { r = new Res(); r.ip = targets.get(i); r.err = "error"; }
+            if (r == null) { r = new Res(); r.ip = sshTargets.get(i); r.err = "error"; }
             AP ap = parse(r);
             if (!ap.ok) { failed.put(new JSONObject().put("ip", ap.ip).put("err", ap.err).put("raw", r.raw)); continue; }
             ok.add(ap);
             if (ap.installed) installed++;
             apList.put(new JSONObject().put("ip", ap.ip).put("host", ap.host).put("n", ap.st.size()).put("installed", ap.installed).put("running", ap.running).put("gver", ap.gver).put("up", ap.up).put("load", ap.load).put("memA", ap.memA).put("memT", ap.memT).put("hapd", ap.hapd).put("derr", ap.derr).put("wifi", ap.wifi));
         }
+        // ---- فحص الأجهزة اللي الـ SSH مقفول فيها عن طريق الويب (ubus) ----
+        int webOk = 0;
+        if (!webTargets.isEmpty()) {
+            progress("بفحص الأجهزة المقفول فيها SSH عن طريق الويب", webTargets.size());
+            List<AP> webAps = pool(webTargets, 20, ip -> webScanOne(ip));
+            for (AP ap : webAps) {
+                if (ap == null) continue;
+                if (!ap.ok) { failed.put(new JSONObject().put("ip", ap.ip).put("err", ap.err).put("raw", "web")); continue; }
+                ok.add(ap); webOk++;
+                apList.put(new JSONObject().put("ip", ap.ip).put("host", ap.host).put("n", ap.st.size()).put("installed", ap.installed).put("running", ap.running).put("gver", ap.gver).put("up", ap.up).put("load", ap.load).put("memA", ap.memA).put("memT", ap.memT).put("hapd", ap.hapd).put("derr", ap.derr).put("wifi", ap.wifi).put("web", true));
+            }
+            if (webOk > 0) { // خزّن أجهزة الويب في الكاش عشان تفضل معروفة
+                Set<String> allw = new HashSet<>();
+                JSONArray now2 = cfg.optJSONArray("aps");
+                for (int i = 0; now2 != null && i < now2.length(); i++) allw.add(now2.optString(i));
+                for (AP ap : webAps) if (ap != null && ap.ok) allw.add(ap.ip);
+                List<String> l2 = new ArrayList<>(allw); Collections.sort(l2, Engine::ipCmp);
+                cfg.put("aps", new JSONArray(l2)); save();
+            }
+        }
+        final int webIdle = cfg.optInt("web_idle", 120000);
         Map<String, List<Sta>> byMac = new LinkedHashMap<>();
         for (AP ap : ok) for (Sta s : ap.st) byMac.computeIfAbsent(s.mac, k -> new ArrayList<>()).add(s);
         JSONArray ghosts = new JSONArray(), dups = new JSONArray(), all = new JSONArray();
@@ -694,6 +726,8 @@ public class Engine {
                 Sta s = l.get(0);
                 if (s.wired && s.inactive >= MIN_INACTIVE && s.connected >= MIN_CONNECTED)
                     ghosts.put(staJson(s).put("real", "").put("reason", "wired"));
+                else if (s.web && s.inactive >= webIdle)
+                    ghosts.put(staJson(s).put("real", "").put("reason", "web"));
             }
         }
         JSONObject o = new JSONObject();
@@ -706,6 +740,7 @@ public class Engine {
         }
         o.put("scanned", targets.size()); o.put("okCount", ok.size()); o.put("failed", failed);
         o.put("installed", installed); o.put("clients", byMac.size()); o.put("ghosts", ghosts);
+        o.put("web", webOk);
         o.put("dups", dups); o.put("all", all); o.put("aps", apList);
         return o;
     }
@@ -882,6 +917,131 @@ public class Engine {
 
     static JSONObject step(boolean ok, String t) throws Exception { return new JSONObject().put("ok", ok).put("text", t); }
 
+    // ---------------- مسار الويب (ubus) للأجهزة اللي الـ SSH مقفول فيها ----------------
+    private int webPort() { int p = cfg.optInt("web_port", 80); return (p > 0 && p < 65536) ? p : 80; }
+
+    private JSONObject ubusHttp(String ip, JSONObject req, int timeout) throws Exception {
+        HttpURLConnection c = null;
+        try {
+            URL u = new URL("http://" + ip + ":" + webPort() + "/ubus");
+            c = (HttpURLConnection) u.openConnection();
+            c.setConnectTimeout(timeout); c.setReadTimeout(timeout);
+            c.setRequestMethod("POST");
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setDoOutput(true);
+            try (OutputStream os = c.getOutputStream()) { os.write(req.toString().getBytes(StandardCharsets.UTF_8)); }
+            int code = c.getResponseCode();
+            InputStream is = (code >= 400) ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+            if (is != null) while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+            return new JSONObject(bo.toString("UTF-8"));
+        } finally {
+            try { if (c != null) c.disconnect(); } catch (Exception e) {}
+        }
+    }
+
+    private JSONObject ubusCall(String ip, String sid, String obj, String method, JSONObject args, int timeout) throws Exception {
+        JSONArray params = new JSONArray().put(sid).put(obj).put(method).put(args == null ? new JSONObject() : args);
+        JSONObject req = new JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "call").put("params", params);
+        return ubusHttp(ip, req, timeout);
+    }
+
+    // تسجيل دخول ubus بكل (يوزر+باسورد) — يرجّع التوكن أو null
+    private String ubusLogin(String ip, int timeout) {
+        boolean first = true;
+        for (String[] cr : credList()) {
+            try {
+                JSONObject a = new JSONObject().put("username", cr[0]).put("password", cr[1]);
+                JSONObject r = ubusCall(ip, NULL_SID, "session", "login", a, timeout);
+                JSONArray res = r.optJSONArray("result");
+                if (res != null && res.optInt(0) == 0) {
+                    JSONObject d = res.optJSONObject(1);
+                    String sid = d == null ? "" : d.optString("ubus_rpc_session", "");
+                    if (sid != null && sid.length() == 32) { ipUser.put(ip, cr[0]); ipPass.put(ip, cr[1]); return sid; }
+                }
+                first = false;
+            } catch (Exception e) {
+                // أول محاولة فشلت اتصالاً = الجهاز مش بيرد على الويب، نوقف بسرعة
+                if (first) return null;
+            }
+        }
+        return null;
+    }
+
+    // أسماء واجهات الواي فاي عن طريق luci-rpc (iwinfo devices مقفول في الـ ACL)
+    private List<String> webIfaces(String ip, String sid, int timeout) {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONObject r = ubusCall(ip, sid, "luci-rpc", "getWirelessDevices", null, timeout);
+            JSONArray res = r.optJSONArray("result");
+            JSONObject dev = (res != null && res.length() >= 2) ? res.optJSONObject(1) : null;
+            if (dev != null) {
+                java.util.Iterator<String> it = dev.keys();
+                while (it.hasNext()) {
+                    JSONObject radio = dev.optJSONObject(it.next());
+                    JSONArray ifs = radio == null ? null : radio.optJSONArray("interfaces");
+                    for (int i = 0; ifs != null && i < ifs.length(); i++) {
+                        JSONObject itf = ifs.optJSONObject(i);
+                        String ifn = itf == null ? "" : itf.optString("ifname", "");
+                        if (!ifn.isEmpty() && IFACE.matcher(ifn).matches() && !out.contains(ifn)) out.add(ifn);
+                    }
+                }
+            }
+        } catch (Exception e) {}
+        return out;
+    }
+
+    // فحص أكسس بالويب — يرجّع AP فيه العملاء (أو AP فاشل)
+    private AP webScanOne(String ip) {
+        AP ap = new AP(); ap.ip = ip; ap.web = true;
+        int to = 6000;
+        String sid = ubusLogin(ip, to);
+        if (sid == null) { ap.ok = false; ap.err = "مش بيرد على الويب (ubus)"; return ap; }
+        try {
+            JSONObject b = ubusCall(ip, sid, "system", "board", null, to);
+            JSONArray res = b.optJSONArray("result");
+            JSONObject d = (res != null && res.length() >= 2) ? res.optJSONObject(1) : null;
+            if (d != null) ap.host = d.optString("hostname", "");
+        } catch (Exception e) {}
+        List<String> ifaces = webIfaces(ip, sid, to);
+        for (String ifn : ifaces) {
+            try {
+                JSONObject a = new JSONObject().put("device", ifn);
+                JSONObject r = ubusCall(ip, sid, "iwinfo", "assoclist", a, to);
+                JSONArray res = r.optJSONArray("result");
+                JSONObject d = (res != null && res.length() >= 2) ? res.optJSONObject(1) : null;
+                JSONArray results = d == null ? null : d.optJSONArray("results");
+                for (int i = 0; results != null && i < results.length(); i++) {
+                    JSONObject st = results.optJSONObject(i);
+                    if (st == null) continue;
+                    Sta s = new Sta();
+                    s.iface = ifn; s.mac = st.optString("mac", "").toLowerCase();
+                    s.inactive = st.optInt("inactive", 0);
+                    s.signal = String.valueOf(st.optInt("signal", 0));
+                    s.connected = st.optInt("connected_time", 0);
+                    s.ip = ip; s.host = ap.host; s.web = true; s.wired = false;
+                    if (MAC.matcher(s.mac).matches()) ap.st.add(s);
+                }
+            } catch (Exception e) {}
+        }
+        ap.ok = true; ap.hapd = ifaces.size(); ap.wifi = ifaces.size();
+        webReach.add(ip);
+        return ap;
+    }
+
+    // طرد عميل بالويب (del_client عن طريق ubus) — يرجّع true لو اتفصل
+    private boolean webKickOne(String ip, String iface, String mac) {
+        int to = 6000;
+        String sid = ubusLogin(ip, to);
+        if (sid == null) return false;
+        try {
+            JSONObject a = new JSONObject().put("addr", mac).put("reason", 5).put("deauth", true).put("ban_time", 0);
+            JSONObject r = ubusCall(ip, sid, "hostapd." + iface, "del_client", a, to);
+            JSONArray res = r.optJSONArray("result");
+            return res != null && res.optInt(0) == 0;
+        } catch (Exception e) { return false; }
+    }
+
     // ---------------- kick ----------------
     private JSONArray kick(JSONArray items) throws Exception {
         List<JSONObject> l = new ArrayList<>();
@@ -891,10 +1051,18 @@ public class Engine {
         }
         progress("بفصل العملاء المعلقين", l.size());
         List<JSONObject> res = pool(l, 10, x -> {
-            String ifc = x.getString("iface"), mac = x.getString("mac");
-            String cmd = "ubus call hostapd." + ifc + " del_client '{\"addr\":\"" + mac + "\",\"reason\":3,\"deauth\":true,\"ban_time\":0}' >/dev/null 2>&1 || iw dev " + ifc + " station del " + mac + " && echo KICKED";
-            Res r = ssh(x.getString("ip"), cmd, null, 12000, true);
-            return new JSONObject().put("ip", x.getString("ip")).put("mac", mac).put("ok", r.ok && r.out.contains("KICKED")).put("err", r.err);
+            String ifc = x.getString("iface"), mac = x.getString("mac"), ip = x.getString("ip");
+            boolean ok; String err = "";
+            if (webReach.contains(ip) || x.optBoolean("web")) {
+                ok = webKickOne(ip, ifc, mac);
+                if (!ok) err = "فشل الطرد بالويب";
+            } else {
+                String cmd = "ubus call hostapd." + ifc + " del_client '{\"addr\":\"" + mac + "\",\"reason\":3,\"deauth\":true,\"ban_time\":0}' >/dev/null 2>&1 || iw dev " + ifc + " station del " + mac + " && echo KICKED";
+                Res r = ssh(ip, cmd, null, 12000, true);
+                ok = r.ok && r.out.contains("KICKED");
+                if (!ok) { boolean w = webKickOne(ip, ifc, mac); if (w) ok = true; else err = r.err; } // SSH مقفول؟ جرّب الويب
+            }
+            return new JSONObject().put("ip", ip).put("mac", mac).put("ok", ok).put("err", err);
         });
         JSONArray a = new JSONArray();
         for (JSONObject o : res) if (o != null) a.put(o);
