@@ -652,12 +652,15 @@ public class Engine {
             all.addAll(prev); List<String> l = new ArrayList<>(all); Collections.sort(l, Engine::ipCmp);
             cfg.put("aps", new JSONArray(l)); save();
         }
-        // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نروح عليه بالويب (ubus)
+        // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نبص لبورت الويب
         progress("بفصل أجهزة الـ SSH عن الويب", targets.size());
         List<String> sshTargets = probeSshAll(targets, sshPorts(), 128, 2000);
         Set<String> sshSet = new HashSet<>(sshTargets);
-        List<String> webTargets = new ArrayList<>();
-        for (String ip : targets) if (!sshSet.contains(ip)) webTargets.add(ip);
+        List<String> rest = new ArrayList<>();
+        for (String ip : targets) if (!sshSet.contains(ip)) rest.add(ip);
+        // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل من الفون فنتجاهله (مش فشل)
+        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 128, 2000);
+        int unreach = rest.size() - webTargets.size();
         progress("بفحص الأكسسات", sshTargets.size());
         List<Res> res = pool(sshTargets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
         // الأجهزة اللي اتأخرت في الرد (timeout) غالباً من الزحمة — نعيد المحاولة عليها مرة واحدة بهدوء
@@ -740,7 +743,7 @@ public class Engine {
         }
         o.put("scanned", targets.size()); o.put("okCount", ok.size()); o.put("failed", failed);
         o.put("installed", installed); o.put("clients", byMac.size()); o.put("ghosts", ghosts);
-        o.put("web", webOk);
+        o.put("web", webOk); o.put("unreach", unreach);
         o.put("dups", dups); o.put("all", all); o.put("aps", apList);
         return o;
     }

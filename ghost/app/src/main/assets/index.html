@@ -503,6 +503,7 @@ function renderScan(){
   if(!j.scanned)h+='<div class="diag warn">⚠️ مالقيتش أي أكسس في الرينجات دي. اتأكد إنك على نفس الشبكة، أو اتأكد إن الرينج صح في الإعدادات.</div>';
   if(j.mtErr)h+=`<div class="diag warn">⚠️ مقدرتش أجيب IP العملاء من المايكروتك: ${esc(j.mtErr)}</div>`;
   if(j.failed.length)h+=`<div class="diag warn">⚠️ ${j.failed.length} أكسس ماقدرتش أدخلهم (شوف التفاصيل تحت).</div>`;
+  if(j.unreach)h+=`<div class="diag info">ℹ️ ${j.unreach} أكسس المايكروتك شايفها بس مش بتتوصل من هنا (لا SSH ولا ويب) — غالباً على سيجمنت تاني برّه شبكة الفون. اتجاهلت عشان متبطّأش الفحص.</div>`;
   if(!j.ghosts.length&&j.okCount)h+='<div class="diag ok">✅ مفيش أي عميل معلّق دلوقتي.</div>';
   if(j.ghosts.length){
     h+=`<h3 style="margin-top:12px">العملاء المعلّقين</h3>`+j.ghosts.map((g,i)=>`<label class="gh"><input type="checkbox" class="gk" data-i="${i}" checked>
