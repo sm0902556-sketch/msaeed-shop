@@ -46,6 +46,8 @@ async function probeSsh(ip, ports, timeout) {
 const reachable = new Set(); // أكسسات بتتوصل بشكل مباشر (ممكن نستخدمها كجسر)
 const relayVia = {};          // أكسس مش بيتوصل -> أكسس جسر على نفس الشبكة
 const rangeBridge = {};       // شبكة -> جسر عرفنا إنه شغّال عليها (نجرّبه الأول للباقي)
+const webReach = new Set();    // أكسسات اتوصلنا لها بالويب (الـ SSH مقفول فيها)
+const NULL_SID = '00000000000000000000000000000000';
 function passList() {
   const out = [];
   if (cfg.multi) {
@@ -337,29 +339,129 @@ function analyze(aps) {
     } else {
       const e = list[0];
       if (e.wired && e.inactive >= MIN_INACTIVE && e.connected >= MIN_CONNECTED) ghosts.push({ ...e, real: '', reason: 'wired' });
+      else if (e.web && e.inactive >= (cfg.web_idle || 120000)) ghosts.push({ ...e, real: '', reason: 'web' });
     }
   }
   return { ghosts, dups, clients: Object.keys(byMac).length, byMac };
+}
+
+// ---------- مسار الويب (ubus) للأجهزة اللي الـ SSH مقفول فيها ----------
+function webPort() { const p = +cfg.web_port || 80; return (p > 0 && p < 65536) ? p : 80; }
+
+async function ubusCall(ip, sid, obj, method, args, timeout) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const r = await fetch(`http://${ip}:${webPort()}/ubus`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'call', params: [sid, obj, method, args || {}] })
+    });
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+// تسجيل دخول ubus بكل (يوزر+باسورد) — يرجّع التوكن أو null
+async function ubusLogin(ip, timeout) {
+  let first = true;
+  for (const c of credList()) {
+    try {
+      const r = await ubusCall(ip, NULL_SID, 'session', 'login', { username: c.u, password: c.p }, timeout);
+      if (r && r.result && r.result[0] === 0 && r.result[1] && r.result[1].ubus_rpc_session) {
+        ipUser[ip] = c.u; ipPass[ip] = c.p; return r.result[1].ubus_rpc_session;
+      }
+      first = false;
+    } catch (e) { if (first) return null; } // أول محاولة فشلت اتصالاً = مش بيرد على الويب
+  }
+  return null;
+}
+
+// أسماء واجهات الواي فاي عن طريق luci-rpc (iwinfo devices مقفول في الـ ACL)
+async function webIfaces(ip, sid, timeout) {
+  const out = [];
+  try {
+    const r = await ubusCall(ip, sid, 'luci-rpc', 'getWirelessDevices', {}, timeout);
+    const dev = r && r.result && r.result[1];
+    if (dev) for (const radio of Object.keys(dev)) {
+      for (const it of (dev[radio].interfaces || [])) {
+        if (it.ifname && reIf.test(it.ifname) && !out.includes(it.ifname)) out.push(it.ifname);
+      }
+    }
+  } catch (e) {}
+  return out;
+}
+
+// فحص أكسس بالويب — يرجّع AP فيه العملاء (أو AP فاشل) بنفس شكل parseAP
+async function webScanOne(ip) {
+  const ap = { ip, ok: false, err: '', host: '', installed: false, stations: [], web: true, hapd: 0, wifi: -1 };
+  const to = 6000;
+  const sid = await ubusLogin(ip, to);
+  if (!sid) { ap.err = 'مش بيرد على الويب (ubus)'; return ap; }
+  try {
+    const b = await ubusCall(ip, sid, 'system', 'board', {}, to);
+    if (b && b.result && b.result[1]) ap.host = b.result[1].hostname || '';
+  } catch (e) {}
+  const ifaces = await webIfaces(ip, sid, to);
+  for (const ifn of ifaces) {
+    try {
+      const a = await ubusCall(ip, sid, 'iwinfo', 'assoclist', { device: ifn }, to);
+      const results = a && a.result && a.result[1] && a.result[1].results;
+      for (const s of (results || [])) {
+        const mac = String(s.mac || '').toLowerCase();
+        if (reMac.test(mac)) ap.stations.push({ iface: ifn, mac, inactive: +s.inactive || 0, signal: String(s.signal ?? 0), connected: +s.connected_time || 0, wired: false, web: true });
+      }
+    } catch (e) {}
+  }
+  ap.ok = true; ap.hapd = ifaces.length; ap.wifi = ifaces.length;
+  webReach.add(ip);
+  return ap;
+}
+
+// طرد عميل بالويب (del_client عن طريق ubus) — يرجّع true لو اتفصل
+async function webKickOne(ip, iface, mac) {
+  const sid = await ubusLogin(ip, 6000);
+  if (!sid) return false;
+  try {
+    const r = await ubusCall(ip, sid, 'hostapd.' + iface, 'del_client', { addr: mac, reason: 5, deauth: true, ban_time: 0 }, 6000);
+    return !!(r && r.result && r.result[0] === 0);
+  } catch (e) { return false; }
 }
 
 async function scan(ranges, fast) {
   const prev = cfg.aps.filter(ip => ranges.includes(rangeOf(ip)));
   const targets = [...new Set([...(await discover(ranges, fast)), ...prev])].sort(ipSort);
   cfg.aps = [...new Set([...cfg.aps, ...prev])].sort(ipSort); save();
-  progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: targets.length };
-  const res = await pool(targets, 40, ip => sshRun(ip, SCAN_CMD, null, 12000));
+  // نقسم الأجهزة: اللي الـ SSH مفتوح فيه بالـ SSH، واللي مقفول نبص لبورت الويب
+  progress = { busy: true, text: 'بفصل أجهزة الـ SSH عن الويب', done: 0, total: targets.length };
+  const ports = sshPorts();
+  const pr = await pool(targets, 128, ip => probeSsh(ip, ports, 2000));
+  const sshTargets = [], rest = [];
+  targets.forEach((ip, i) => { if (pr[i]) { ipPort[ip] = pr[i]; sshTargets.push(ip); } else rest.push(ip); });
+  // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل فنتجاهله (مش فشل)
+  let webTargets = [];
+  if (rest.length) { const wp = await pool(rest, 128, ip => probe(ip, webPort(), 2000)); rest.forEach((ip, i) => { if (wp[i]) webTargets.push(ip); }); }
+  const unreach = rest.length - webTargets.length;
+  progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: sshTargets.length };
+  const res = await pool(sshTargets, 40, ip => sshRun(ip, SCAN_CMD, null, 12000));
   // الأجهزة اللي اتأخرت في الرد (timeout) غالباً من الزحمة لما بنفحص رينجات كتير — نعيد المحاولة عليها مرة واحدة بهدوء
   const slow = res.map((r, i) => i).filter(i => !res[i].ok && !/الباسورد/.test(res[i].err || '') && /في الوقت|timeout|ETIMEDOUT|not established|handshake|مارجعش رد/i.test(res[i].err || ''));
   if (slow.length) {
     progress = { busy: true, text: 'بعيد المحاولة مع الأجهزة اللي اتأخرت', done: 0, total: slow.length };
-    const again = await pool(slow, 20, i => sshRun(targets[i], SCAN_CMD, null, 12000));
+    const again = await pool(slow, 20, i => sshRun(sshTargets[i], SCAN_CMD, null, 12000));
     slow.forEach((i, k) => { if (again[k]) res[i] = again[k]; });
   }
   const aps = res.map(parseAP);
+  // فحص الأجهزة المقفول فيها SSH عن طريق الويب
+  let webOk = 0;
+  if (webTargets.length) {
+    progress = { busy: true, text: 'بفحص الأجهزة المقفول فيها SSH عن طريق الويب', done: 0, total: webTargets.length };
+    const webAps = await pool(webTargets, 20, ip => webScanOne(ip));
+    for (const a of webAps) { aps.push(a); if (a.ok) webOk++; }
+    if (webOk > 0) { cfg.aps = [...new Set([...cfg.aps, ...webAps.filter(a => a.ok).map(a => a.ip)])].sort(ipSort); save(); }
+  }
   const ok = aps.filter(a => a.ok);
   const an = analyze(ok);
   const all = [];
-  for (const [mac, l] of Object.entries(an.byMac)) for (const e of l) all.push({ mac, ip: e.ip, host: e.host, iface: e.iface, inactive: e.inactive, signal: e.signal });
+  for (const [mac, l] of Object.entries(an.byMac)) for (const e of l) all.push({ mac, ip: e.ip, host: e.host, iface: e.iface, inactive: e.inactive, signal: e.signal, web: e.web });
   let mtErr;
   if (cfg.mt_on && cfg.mt_ip) {
     progress = { busy: true, text: 'بجيب IP العملاء من المايكروتك', done: 0, total: 1 };
@@ -369,11 +471,11 @@ async function scan(ranges, fast) {
     } catch (e) { mtErr = e.message; }
   }
   return {
-    mtErr, scanned: targets.length, okCount: ok.length,
+    mtErr, scanned: targets.length, okCount: ok.length, web: webOk, unreach,
     failed: aps.filter(a => !a.ok).map(a => ({ ip: a.ip, err: a.err, raw: a.raw })),
     installed: ok.filter(a => a.installed).length,
     clients: an.clients, ghosts: an.ghosts, dups: an.dups, all,
-    aps: ok.map(a => ({ ip: a.ip, host: a.host, n: a.stations.length, installed: a.installed, running: !!a.running, gver: a.gver || 0, up: a.up, load: a.load, memA: a.memA, memT: a.memT, hapd: a.hapd, derr: a.derr, wifi: a.wifi ?? -1 }))
+    aps: ok.map(a => ({ ip: a.ip, host: a.host, n: a.stations.length, installed: a.installed, running: !!a.running, gver: a.gver || 0, up: a.up, load: a.load, memA: a.memA, memT: a.memT, hapd: a.hapd, derr: a.derr, wifi: a.wifi ?? -1, web: !!a.web }))
   };
 }
 
@@ -382,9 +484,15 @@ async function kick(items) {
   items = (items || []).filter(x => reMac.test(x.mac) && reIf.test(x.iface) && reIp.test(x.ip));
   progress = { busy: true, text: 'بفصل العملاء المعلقين', done: 0, total: items.length };
   return pool(items, 10, async x => {
+    if (webReach.has(x.ip) || x.web) {
+      const ok = await webKickOne(x.ip, x.iface, x.mac);
+      return { ip: x.ip, mac: x.mac, ok, err: ok ? '' : 'فشل الطرد بالويب' };
+    }
     const cmd = `ubus call hostapd.${x.iface} del_client '{"addr":"${x.mac}","reason":3,"deauth":true,"ban_time":0}' >/dev/null 2>&1 || iw dev ${x.iface} station del ${x.mac} && echo KICKED`;
     const r = await sshRun(x.ip, cmd, null, 12000, true);
-    return { ip: x.ip, mac: x.mac, ok: r.ok && r.out.includes('KICKED'), err: r.err };
+    let ok = r.ok && r.out.includes('KICKED'), err = r.err;
+    if (!ok) { const w = await webKickOne(x.ip, x.iface, x.mac); if (w) { ok = true; err = ''; } } // SSH مقفول؟ جرّب الويب
+    return { ip: x.ip, mac: x.mac, ok, err };
   });
 }
 
