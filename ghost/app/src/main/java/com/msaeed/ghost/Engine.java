@@ -523,13 +523,13 @@ public class Engine {
         progress("بيلف على كل الرينج", ips.size());
         // لفّتين بس (مش 3) عشان الوقت — ونكتشف بورت SSH وندخل بيه في نفس الوقت
         List<Integer> ports = sshPorts();
-        List<String> found = probeSshAll(ips, ports, 128, 2000);
+        List<String> found = probeSshAll(ips, ports, 256, 2000);
         Set<String> got = new HashSet<>(found);
         List<String> rest = new ArrayList<>();
         for (String ip : ips) if (!got.contains(ip)) rest.add(ip);
         if (!rest.isEmpty()) {
             progress("بحث تاني للأجهزة الأبطأ (لقيت " + found.size() + ")", rest.size());
-            found.addAll(probeSshAll(rest, ports, 128, 4000));
+            found.addAll(probeSshAll(rest, ports, 256, 4000));
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);
@@ -654,12 +654,12 @@ public class Engine {
         }
         // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نبص لبورت الويب
         progress("بفرز الأجهزة (SSH / ويب)", targets.size());
-        List<String> sshTargets = probeSshAll(targets, sshPorts(), 128, 2000);
+        List<String> sshTargets = probeSshAll(targets, sshPorts(), 256, 2000);
         Set<String> sshSet = new HashSet<>(sshTargets);
         List<String> rest = new ArrayList<>();
         for (String ip : targets) if (!sshSet.contains(ip)) rest.add(ip);
         // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل من الفون فنتجاهله (مش فشل)
-        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 128, 2000);
+        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 256, 2000);
         int unreach = rest.size() - webTargets.size();
         progress("بفحص الأكسسات", sshTargets.size());
         List<Res> res = pool(sshTargets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
@@ -693,7 +693,7 @@ public class Engine {
         int webOk = 0;
         if (!webTargets.isEmpty()) {
             progress("بفحص الأجهزة المقفول فيها SSH عن طريق الويب", webTargets.size());
-            List<AP> webAps = pool(webTargets, 20, ip -> webScanOne(ip));
+            List<AP> webAps = pool(webTargets, 32, ip -> webScanOne(ip));
             for (AP ap : webAps) {
                 if (ap == null) continue;
                 if (!ap.ok) { failed.put(new JSONObject().put("ip", ap.ip).put("err", ap.err).put("raw", "web")); continue; }
@@ -997,7 +997,7 @@ public class Engine {
     // فحص أكسس بالويب — يرجّع AP فيه العملاء (أو AP فاشل)
     private AP webScanOne(String ip) {
         AP ap = new AP(); ap.ip = ip; ap.web = true;
-        int to = 6000;
+        int to = 4500;
         String sid = ubusLogin(ip, to);
         if (sid == null) { ap.ok = false; ap.err = "مش بيرد على الويب (ubus)"; return ap; }
         try {
