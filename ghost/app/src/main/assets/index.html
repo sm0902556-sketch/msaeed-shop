@@ -166,6 +166,15 @@ nav button.on{background:var(--gold);background:linear-gradient(135deg,var(--gol
 html[data-ui=modern] nav{position:fixed;top:auto;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;background:var(--nav);border-top:1px solid var(--line);border-bottom:0;gap:7px;padding:9px 10px calc(9px + env(safe-area-inset-bottom));box-shadow:0 -6px 22px rgba(0,0,0,.32)}
 html[data-ui=modern] nav button{border:0;border-radius:14px;font-weight:600;font-size:14px;padding:12px 4px}
 html[data-ui=modern] footer{padding-bottom:96px}
+/* شاشة الكمبيوتر — عرض أوسع ومتوسّط */
+@media(min-width:720px){
+  main{max-width:860px;padding:18px 20px 110px}
+  html[data-ui=modern] nav{max-width:860px;padding:11px 16px calc(11px + env(safe-area-inset-bottom))}
+  html[data-ui=modern] nav button{font-size:15px;padding:13px 6px}
+  .hero{padding:24px 26px}.hero h2{font-size:24px}.hero p{font-size:14px;max-width:72%}
+  header{padding:16px 8px 6px}
+  .card{padding:20px}
+}
 </style>
 </head>
 <body>

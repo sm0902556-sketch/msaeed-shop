@@ -431,7 +431,7 @@ async function scan(ranges, fast) {
   const targets = [...new Set([...(await discover(ranges, fast)), ...prev])].sort(ipSort);
   cfg.aps = [...new Set([...cfg.aps, ...prev])].sort(ipSort); save();
   // نقسم الأجهزة: اللي الـ SSH مفتوح فيه بالـ SSH، واللي مقفول نبص لبورت الويب
-  progress = { busy: true, text: 'بفصل أجهزة الـ SSH عن الويب', done: 0, total: targets.length };
+  progress = { busy: true, text: 'بفرز الأجهزة (SSH / ويب)', done: 0, total: targets.length };
   const ports = sshPorts();
   const pr = await pool(targets, 128, ip => probeSsh(ip, ports, 2000));
   const sshTargets = [], rest = [];

@@ -653,7 +653,7 @@ public class Engine {
             cfg.put("aps", new JSONArray(l)); save();
         }
         // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نبص لبورت الويب
-        progress("بفصل أجهزة الـ SSH عن الويب", targets.size());
+        progress("بفرز الأجهزة (SSH / ويب)", targets.size());
         List<String> sshTargets = probeSshAll(targets, sshPorts(), 128, 2000);
         Set<String> sshSet = new HashSet<>(sshTargets);
         List<String> rest = new ArrayList<>();
