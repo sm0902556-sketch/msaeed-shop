@@ -161,13 +161,18 @@ public class Engine {
                 int d = Math.max(1, Math.min(120, b.optInt("delay", 1))); // تأخير بالثواني قبل التنفيذ
                 String cmd = null;
                 if ("wifi".equals(act) || "reboot".equals(act)) { // بيكمّل حتى لو اتصال الـ SSH اتقفل
+                    // الأجهزة اللي بنوصلها بالويب (SSH مقفول): الريستارت بالويب مباشرة
+                    if ("reboot".equals(act) && webReach.contains(ip))
+                        return webReboot(ip) ? "{\"ok\":true}" : err("فشل الريستارت بالويب");
                     String job = "sleep " + d + "; " + ("reboot".equals(act) ? "reboot" : "wifi");
                     cmd = "if command -v start-stop-daemon >/dev/null 2>&1; then start-stop-daemon -S -b -m -p /tmp/msaeed-act.$$.pid -x /bin/sh -- -c '" + job + "'; "
                         + "else (trap '' HUP INT TERM; " + job + ") >/dev/null 2>&1 </dev/null & fi; echo DONE_OK";
                 }
                 if (cmd == null) return err("أمر غير معروف");
                 Res r = ssh(ip, cmd, null, 30000, true);
-                return (r.ok && r.out.contains("DONE_OK")) ? "{\"ok\":true}" : err(r.err.isEmpty() ? "مارجعش رد" : r.err);
+                if (r.ok && r.out.contains("DONE_OK")) return "{\"ok\":true}";
+                if ("reboot".equals(act) && webReboot(ip)) return "{\"ok\":true}"; // SSH فشل؟ جرّب الريستارت بالويب
+                return err(r.err.isEmpty() ? "مارجعش رد" : r.err);
             }
             case "mt_test": {
                 try (Ros r = mtOpen()) {
@@ -523,13 +528,13 @@ public class Engine {
         progress("بيلف على كل الرينج", ips.size());
         // لفّتين بس (مش 3) عشان الوقت — ونكتشف بورت SSH وندخل بيه في نفس الوقت
         List<Integer> ports = sshPorts();
-        List<String> found = probeSshAll(ips, ports, 256, 2000);
+        List<String> found = probeSshAll(ips, ports, 128, 2000);
         Set<String> got = new HashSet<>(found);
         List<String> rest = new ArrayList<>();
         for (String ip : ips) if (!got.contains(ip)) rest.add(ip);
         if (!rest.isEmpty()) {
             progress("بحث تاني للأجهزة الأبطأ (لقيت " + found.size() + ")", rest.size());
-            found.addAll(probeSshAll(rest, ports, 256, 4000));
+            found.addAll(probeSshAll(rest, ports, 128, 4000));
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);
@@ -654,12 +659,12 @@ public class Engine {
         }
         // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نبص لبورت الويب
         progress("بفرز الأجهزة (SSH / ويب)", targets.size());
-        List<String> sshTargets = probeSshAll(targets, sshPorts(), 256, 2000);
+        List<String> sshTargets = probeSshAll(targets, sshPorts(), 128, 2000);
         Set<String> sshSet = new HashSet<>(sshTargets);
         List<String> rest = new ArrayList<>();
         for (String ip : targets) if (!sshSet.contains(ip)) rest.add(ip);
         // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل من الفون فنتجاهله (مش فشل)
-        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 256, 2000);
+        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 128, 2000);
         int unreach = rest.size() - webTargets.size();
         progress("بفحص الأكسسات", sshTargets.size());
         List<Res> res = pool(sshTargets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
@@ -693,7 +698,7 @@ public class Engine {
         int webOk = 0;
         if (!webTargets.isEmpty()) {
             progress("بفحص الأجهزة المقفول فيها SSH عن طريق الويب", webTargets.size());
-            List<AP> webAps = pool(webTargets, 32, ip -> webScanOne(ip));
+            List<AP> webAps = pool(webTargets, 20, ip -> webScanOne(ip));
             for (AP ap : webAps) {
                 if (ap == null) continue;
                 if (!ap.ok) { failed.put(new JSONObject().put("ip", ap.ip).put("err", ap.err).put("raw", "web")); continue; }
@@ -997,7 +1002,7 @@ public class Engine {
     // فحص أكسس بالويب — يرجّع AP فيه العملاء (أو AP فاشل)
     private AP webScanOne(String ip) {
         AP ap = new AP(); ap.ip = ip; ap.web = true;
-        int to = 4500;
+        int to = 6000;
         String sid = ubusLogin(ip, to);
         if (sid == null) { ap.ok = false; ap.err = "مش بيرد على الويب (ubus)"; return ap; }
         try {
@@ -1040,6 +1045,17 @@ public class Engine {
         try {
             JSONObject a = new JSONObject().put("addr", mac).put("reason", 5).put("deauth", true).put("ban_time", 0);
             JSONObject r = ubusCall(ip, sid, "hostapd." + iface, "del_client", a, to);
+            JSONArray res = r.optJSONArray("result");
+            return res != null && res.optInt(0) == 0;
+        } catch (Exception e) { return false; }
+    }
+
+    // ريستارت للأكسس بالويب (system reboot عن طريق ubus) — للأجهزة اللي الـ SSH مقفول فيها
+    private boolean webReboot(String ip) {
+        String sid = ubusLogin(ip, 6000);
+        if (sid == null) return false;
+        try {
+            JSONObject r = ubusCall(ip, sid, "system", "reboot", new JSONObject(), 6000);
             JSONArray res = r.optJSONArray("result");
             return res != null && res.optInt(0) == 0;
         } catch (Exception e) { return false; }
