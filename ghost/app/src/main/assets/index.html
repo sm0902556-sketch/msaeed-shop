@@ -1024,7 +1024,9 @@ async function bioToggle(on){if(on){const st=bioSt();
   else{try{localStorage.setItem('bio','0')}catch(e){}toast('اتلغى قفل البصمة')}}
 async function init(){
   if(!(await updGate()))return;   // لو محتاج تحديث إجباري بيوقف هنا، وغير كده بيسيب اللودر ظاهر
-  let st='open';try{st=await LK.state()}catch(e){}
+  // النت الضعيف ماينفعش يعلّق البرنامج — لو فحص القفل اتأخر أكتر من 6 ثواني نفتح عادي
+  let st='open';try{st=await Promise.race([LK.state(),new Promise(r=>setTimeout(()=>r('__slow'),6000))])}catch(e){st='__slow'}
+  if(st==='__slow'){try{await openEngine()}catch(e){}st='open'}
   if(st!=='open'){hideUpd();showLock(st);return}
   if(bioEnabled()&&!BIO_DONE){try{await loadCfg()}catch(e){}try{usersRender();themeUI();bioInitUI()}catch(e){}bioShow();return}
   if(NATIVE){document.querySelectorAll('.pcOnly').forEach(e=>e.remove());try{$('curVer').textContent=Android.appVersion()}catch(e){}showJustUpdated();setTimeout(()=>{try{const p=Android.takeBgScan&&Android.takeBgScan();if(p)window.__bgScan(p)}catch(e){}},800)}
