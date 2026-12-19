@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     // زوّد الرقم ده (وفي ghost/engine-version.txt) لما تغيّر في كود الجافا
-    static final int ENGINE = 52;
+    static final int ENGINE = 53;
     static final String UPD = "https://github.com/sm0902556-sketch/msaeed-shop/releases/download/ghost-latest/";
 
     private WebView web;
@@ -258,13 +258,21 @@ public class MainActivity extends Activity {
             if (u == null || !u.startsWith("https://")) return;
             new Thread(() -> {
                 try {
-                    byte[] apk = get(u);
-                    if (apk.length < 100000) throw new Exception("ملف صغير");
+                    HttpURLConnection c = open(u + (u.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis(), 0);
+                    int total = c.getContentLength();
                     File dir = new File(getExternalFilesDir(null), "upd"); dir.mkdirs();
                     File f = new File(dir, "update.apk");
-                    try (FileOutputStream out = new FileOutputStream(f)) { out.write(apk); }
-                    runOnUiThread(() -> launchInstall(f));
-                } catch (Exception e) { openUrl(u); } // لو فشل التنزيل الداخلي، افتحه في المتصفح زي الأول
+                    long got = 0; int lastPct = -1;
+                    try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(f)) {
+                        byte[] buf = new byte[32768]; int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n); got += n;
+                            if (total > 0) { int pct = (int) (got * 100 / total); if (pct != lastPct) { lastPct = pct; final int p = pct; runOnUiThread(() -> web.evaluateJavascript("window.updDlProg&&window.updDlProg(" + p + ")", null)); } }
+                        }
+                    }
+                    if (f.length() < 100000) throw new Exception("ملف صغير");
+                    runOnUiThread(() -> { web.evaluateJavascript("window.updDlDone&&window.updDlDone()", null); launchInstall(f); });
+                } catch (Exception e) { runOnUiThread(() -> { web.evaluateJavascript("window.updDlErr&&window.updDlErr()", null); openUrl(u); }); } // لو فشل، افتحه في المتصفح
             }).start();
         }
 

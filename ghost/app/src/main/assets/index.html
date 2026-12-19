@@ -966,7 +966,10 @@ async function checkUpd(manual){if(manual)$('updSt').textContent='بدوّر ع�
     $('updGo').textContent=v.apk?'⬇️ نزّل النسخة الجديدة':'⬆️ حدّث دلوقتي';$('updGo').classList.remove('hide');return}
   if(manual)$('updSt').textContent='✅ عندك أحدث إصدار';}
 let NEWAPK=null;
-function apkUpd(url){try{if(window.Android&&Android.installUpdate){Android.installUpdate(url);toast&&toast('بنزّل التحديث… استنى شاشة التثبيت');return}}catch(e){}try{Android.openLink(url)}catch(e){}}
+function apkUpd(url){try{if(window.Android&&Android.installUpdate){const pr=$('ugProg');if(pr)pr.innerHTML='<div class="prog" style="margin-top:12px"><span id="udT">بنزّل التحديث... 0%</span><div class="bar"><i id="udB" style="width:0%"></i></div></div>';const b=$('ugBtn');if(b)b.classList.add('hide');Android.installUpdate(url);return}}catch(e){}try{Android.openLink(url)}catch(e){}}
+window.updDlProg=function(p){try{var b=$('udB');if(b)b.style.width=p+'%';var t=$('udT');if(t)t.textContent='بنزّل التحديث... '+p+'%';}catch(e){}};
+window.updDlDone=function(){try{var t=$('udT');if(t)t.textContent='✅ اتنزّل — دوس «تثبيت» في الشاشة اللي ظهرت';var b=$('udB');if(b)b.style.width='100%';}catch(e){}};
+window.updDlErr=function(){try{var t=$('udT');if(t)t.textContent='فشل التنزيل — بيفتح في المتصفّح';}catch(e){}};
 async function applyUpd(){
   if(NATIVE){if(NEWAPK)apkUpd(NEWAPK);else checkUpd(true);return}
   document.querySelector('nav button[data-t=set]').click();$('updGo').disabled=true;$('updBar').style.display='none';
