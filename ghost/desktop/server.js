@@ -277,6 +277,14 @@ async function discover(ranges, fast) {
     const r2 = await pool(rest, 128, ip => probeSsh(ip, ports, 4000));
     rest.forEach((ip, i) => { if (r2[i]) { found.push(ip); ipPort[ip] = r2[i]; } });
   }
+  // كمان: الأجهزة اللي الـ SSH مقفول فيها بس الويب مفتوح — نلاقيها بنفسنا (من غير اعتماد على المايكروتك)
+  const gotAll = new Set(found);
+  const noSsh = ips.filter(ip => !gotAll.has(ip));
+  if (noSsh.length) {
+    progress = { busy: true, text: 'بدوّر على أجهزة الويب (SSH مقفول)', done: 0, total: noSsh.length };
+    const rw = await pool(noSsh, 128, ip => probe(ip, webPort(), 2000));
+    noSsh.forEach((ip, i) => { if (rw[i]) found.push(ip); });
+  }
   const all = [...new Set([...found, ...mt, ...prev])].sort(ipSort);
   cfg.aps = cfg.aps.filter(ip => !set.has(rangeOf(ip))).concat(all).sort(ipSort);
   save();
@@ -465,7 +473,7 @@ async function scan(ranges, fast) {
   if (webTargets.length) {
     progress = { busy: true, text: 'بفحص الأجهزة المقفول فيها SSH عن طريق الويب', done: 0, total: webTargets.length };
     const webAps = await pool(webTargets, 20, ip => webScanOne(ip));
-    for (const a of webAps) { aps.push(a); if (a.ok) webOk++; }
+    for (const a of webAps) { if (a.ok) { aps.push(a); webOk++; } } // الفشل غالباً مش أكسس بتاعنا — نتعداه
     if (webOk > 0) { cfg.aps = [...new Set([...cfg.aps, ...webAps.filter(a => a.ok).map(a => a.ip)])].sort(ipSort); save(); }
   }
   const ok = aps.filter(a => a.ok);

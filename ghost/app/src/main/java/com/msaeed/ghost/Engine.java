@@ -536,6 +536,14 @@ public class Engine {
             progress("بحث تاني للأجهزة الأبطأ (لقيت " + found.size() + ")", rest.size());
             found.addAll(probeSshAll(rest, ports, 128, 4000));
         }
+        // كمان: الأجهزة اللي الـ SSH مقفول فيها بس الويب مفتوح — نلاقيها بنفسنا عشان نوصلها بالويب (من غير ما نعتمد على المايكروتك)
+        Set<String> gotAll = new HashSet<>(found);
+        List<String> noSsh = new ArrayList<>();
+        for (String ip : ips) if (!gotAll.contains(ip)) noSsh.add(ip);
+        if (!noSsh.isEmpty()) {
+            progress("بدوّر على أجهزة الويب (SSH مقفول)", noSsh.size());
+            found.addAll(probeAll(noSsh, webPort(), 128, 2000));
+        }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);
         for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
@@ -701,7 +709,7 @@ public class Engine {
             List<AP> webAps = pool(webTargets, 20, ip -> webScanOne(ip));
             for (AP ap : webAps) {
                 if (ap == null) continue;
-                if (!ap.ok) { failed.put(new JSONObject().put("ip", ap.ip).put("err", ap.err).put("raw", "web")); continue; }
+                if (!ap.ok) continue; // غالباً مش أكسس بتاعنا (بورت 80 مفتوح بس مش OpenWrt) — نتعداه
                 ok.add(ap); webOk++;
                 apList.put(new JSONObject().put("ip", ap.ip).put("host", ap.host).put("n", ap.st.size()).put("installed", ap.installed).put("running", ap.running).put("gver", ap.gver).put("up", ap.up).put("load", ap.load).put("memA", ap.memA).put("memT", ap.memT).put("hapd", ap.hapd).put("derr", ap.derr).put("wifi", ap.wifi).put("web", true));
             }
