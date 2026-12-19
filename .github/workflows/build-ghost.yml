@@ -24,6 +24,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Cache debug keystore (stable signing)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ghost-debug-keystore-v1
       - name: Signing key (optional)
         env:
           KS: ${{ secrets.KEYSTORE_B64 }}
