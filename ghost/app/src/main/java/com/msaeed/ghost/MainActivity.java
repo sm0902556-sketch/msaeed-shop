@@ -13,6 +13,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.webkit.JavascriptInterface;
@@ -43,7 +45,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     // زوّد الرقم ده (وفي ghost/engine-version.txt) لما تغيّر في كود الجافا
-    static final int ENGINE = 50;
+    static final int ENGINE = 51;
     static final String UPD = "https://github.com/sm0902556-sketch/msaeed-shop/releases/download/ghost-latest/";
 
     private WebView web;
@@ -51,6 +53,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private static volatile String bgScan = null;
+    private File pendingApk = null; // APK متحمّل مستني إذن التثبيت
 
     @Override
     protected void onCreate(Bundle b) {
@@ -248,6 +251,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openLink(String u) { if (u != null && u.startsWith("https://")) openUrl(u); }
 
+        // ينزّل الـ APK جوه البرنامج ويفتح شاشة التثبيت على طول (بدل ما المستخدم يدوّر على الملف)
+        @JavascriptInterface
+        public void installUpdate(final String u) {
+            if (u == null || !u.startsWith("https://")) return;
+            new Thread(() -> {
+                try {
+                    byte[] apk = get(u);
+                    if (apk.length < 100000) throw new Exception("ملف صغير");
+                    File dir = new File(getExternalFilesDir(null), "upd"); dir.mkdirs();
+                    File f = new File(dir, "update.apk");
+                    try (FileOutputStream out = new FileOutputStream(f)) { out.write(apk); }
+                    runOnUiThread(() -> launchInstall(f));
+                } catch (Exception e) { openUrl(u); } // لو فشل التنزيل الداخلي، افتحه في المتصفح زي الأول
+            }).start();
+        }
+
         @JavascriptInterface
         public void call(final String id, final String path, final String body) {
             pool.submit(() -> {
@@ -287,5 +306,26 @@ public class MainActivity extends Activity {
         if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 60000 && web != null)
             web.evaluateJavascript("window.bioRelock&&window.bioRelock()", null);
         pausedAt = 0;
+        // لو فيه تحديث متحمّل كان مستني إذن التثبيت، وبعد ما المستخدم أدّى الإذن — نكمّل التثبيت
+        if (pendingApk != null && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) {
+            File f = pendingApk; pendingApk = null; launchInstall(f);
+        }
+    }
+
+    // يفتح شاشة تثبيت الـ APK (ويطلب إذن «تثبيت تطبيقات مجهولة» أول مرة بس)
+    private void launchInstall(File f) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                pendingApk = f; // نكمّل في onResume بعد الإذن
+                try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
+                catch (Exception e) { openUrl(UPD + "MsaeedGhostHunter.apk"); }
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", f);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) { openUrl(UPD + "MsaeedGhostHunter.apk"); }
     }
 }

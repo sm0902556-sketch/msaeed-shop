@@ -371,8 +371,8 @@ async function updGate(silent){
   catch(e){if(!silent){$('ugTitle').textContent='النت ضعيف';$('ugMsg').textContent='مقدرتش أراجع التحديث. البرنامج هيفتح عادي، أو دوس إعادة المحاولة.';$('ugRetry').classList.remove('hide');}return true}
   if(!v||v.error||v.latest){if(!silent){$('ugTitle').textContent='🔎 جاري التحميل';$('ugMsg').innerHTML='<span class="spin"></span> جاري الاتصال...';}return true}   // مفيش نت أو عنده آخر نسخة — نسيب اللودر لحد ما البرنامج يفتح
   if(v.updated){showGate('بيتحدّث للإصدار '+v.name,'ثواني والبرنامج هيفتح بالنسخة الجديدة...');return false}
-  if(v.apk){showGate('لازم تحدّث البرنامج','فيه إصدار جديد '+v.name+(v.notes?' ('+v.notes+')':'')+'، والبرنامج مش هيشتغل غير بعد التحديث. دوس «نزّل التحديث» وبعدين «تثبيت».');
-    const b=$('ugBtn');b.classList.remove('hide');b.onclick=()=>Android.openLink(v.url);$('ugRetry').classList.remove('hide');return false}
+  if(v.apk){showGate('لازم تحدّث البرنامج','فيه إصدار جديد '+v.name+(v.notes?' ('+v.notes+')':'')+'، والبرنامج مش هيشتغل غير بعد التحديث. دوس «نزّل التحديث» وهيتنزّل ويفتحلك شاشة التثبيت — دوس «تثبيت».');
+    const b=$('ugBtn');b.classList.remove('hide');b.onclick=()=>apkUpd(v.url);$('ugRetry').classList.remove('hide');return false}
   if(v.pc&&v.newer){showGate('بيتحدّث للإصدار '+v.name,'بنزّل التحديث، والبرنامج هيعيد تشغيل نفسه لوحده...');pcAutoUpdate();return false}
   return true}
 async function pcAutoUpdate(){const pr=$('ugProg');pr.innerHTML='<div class="prog"><span class="spin"></span> <span id="ugT">بنزّل...</span><div class="bar"><i id="ugB"></i></div></div>';
@@ -962,12 +962,13 @@ async function checkUpd(manual){if(manual)$('updSt').textContent='بدوّر ع�
   if(v.apk||(v.pc&&v.newer)){NEWAPK=v.apk?v.url:null;const bb=$('updBar').querySelector('button');
     bb.textContent=v.apk?'نزّل':'تحديث دلوقتي';bb.onclick=applyUpd;
     $('updTxt').textContent='🎉 فيه إصدار جديد '+v.name+(v.apk?' محتاج يتنزّل':'');$('updBar').style.display='flex';
-    $('updSt').innerHTML='فيه إصدار جديد <b class="ltr">'+esc(v.name)+'</b>'+(v.apk?' — نزّله من المتصفح وثبّته فوق القديم.':'')+(v.notes?'<br>الجديد: '+esc(v.notes):'');
+    $('updSt').innerHTML='فيه إصدار جديد <b class="ltr">'+esc(v.name)+'</b>'+(v.apk?' — دوس «نزّل» وهيتنزّل ويفتحلك شاشة التثبيت على طول.':'')+(v.notes?'<br>الجديد: '+esc(v.notes):'');
     $('updGo').textContent=v.apk?'⬇️ نزّل النسخة الجديدة':'⬆️ حدّث دلوقتي';$('updGo').classList.remove('hide');return}
   if(manual)$('updSt').textContent='✅ عندك أحدث إصدار';}
 let NEWAPK=null;
+function apkUpd(url){try{if(window.Android&&Android.installUpdate){Android.installUpdate(url);toast&&toast('بنزّل التحديث… استنى شاشة التثبيت');return}}catch(e){}try{Android.openLink(url)}catch(e){}}
 async function applyUpd(){
-  if(NATIVE){if(NEWAPK)Android.openLink(NEWAPK);else checkUpd(true);return}
+  if(NATIVE){if(NEWAPK)apkUpd(NEWAPK);else checkUpd(true);return}
   document.querySelector('nav button[data-t=set]').click();$('updGo').disabled=true;$('updBar').style.display='none';
   const st=$('updSt');st.textContent='بنزّل التحديث...';
   const t=setInterval(async()=>{try{const p=await api('progress');if(p.busy)st.textContent='بنزّل التحديث... '+p.done+'%'}catch(e){}},800);
