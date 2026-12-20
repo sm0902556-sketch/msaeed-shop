@@ -21,27 +21,22 @@ jobs:
           disable-animations: true
           script: |
             adb install -r SmartPanel.apk
+            P=com.msaeed.smartpanel/.MainActivity
+            adb shell am start -S -n $P --ez demo true --es autologin demo:demo; sleep 14; adb exec-out screencap -p > d1_home.png
+            adb shell am start -S -n $P --ez demo true --es screen users; sleep 12; adb exec-out screencap -p > d2_users.png
+            adb shell am start -S -n $P --ez demo true --es screen users --es then more; sleep 16; adb exec-out screencap -p > d3_users_more.png
+            adb shell am start -S -n $P --ez demo true --es screen users --es then sheet; sleep 13; adb exec-out screencap -p > d4_sheet.png
+            adb shell am start -S -n $P --ez demo true --es screen online; sleep 12; adb exec-out screencap -p > d5_online.png
+            adb shell am start -S -n $P --ez demo true --es screen cards; sleep 12; adb exec-out screencap -p > d6_cards.png
+            adb shell am start -S -n $P --ez demo true --es screen more; sleep 6; adb exec-out screencap -p > d7_more.png
+            adb shell pidof com.msaeed.smartpanel && echo APP_ALIVE_DEMO || echo APP_DEAD_DEMO
+            adb shell pm clear com.msaeed.smartpanel
             adb logcat -c
-            adb shell am start -n com.msaeed.smartpanel/.MainActivity
-            sleep 25
-            adb shell uiautomator dump /sdcard/ui1.xml >/dev/null 2>&1; echo UI1; adb shell cat /sdcard/ui1.xml | grep -o 'text="[^"]*"' | grep -v '=""' | head -40
-            adb exec-out screencap -p > shot1.png
-            adb shell pidof com.msaeed.smartpanel && echo APP_ALIVE || echo APP_DEAD
-            adb shell input tap 37 598
-            sleep 3
-            adb exec-out screencap -p > shot2_menu.png
-            adb shell input keyevent 4
-            sleep 1
-            adb shell input keyevent 4
-            sleep 1
-            adb exec-out screencap -p > shot3_back.png
-            adb shell pidof com.msaeed.smartpanel && echo APP_ALIVE2 || echo APP_DEAD2
+            adb shell am start -S -n $P --es probe 1; sleep 25; adb exec-out screencap -p > r1_real_login.png
+            adb logcat -d | grep -E "SmartApp" | tail -20 > probe.txt || true
+            cat probe.txt
             adb logcat -d -b crash > crash.txt || true
-            adb logcat -d | grep -iE "smartpanel|chromium|AndroidRuntime" | tail -200 > log.txt || true
             cat crash.txt
-            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"\|content-desc="[^"]*"' | grep -v '=""' | head -60
-            echo SHOT1_B64_START; base64 -w0 shot1.png; echo; echo SHOT1_B64_END
-            echo SHOT2_B64_START; base64 -w0 shot2_menu.png; echo; echo SHOT2_B64_END
       - name: Push screenshots to test-shots branch
         if: always()
         run: |

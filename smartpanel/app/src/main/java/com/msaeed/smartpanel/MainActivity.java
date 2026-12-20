@@ -1,15 +1,12 @@
 package com.msaeed.smartpanel;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.DownloadManager;
-import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,19 +15,17 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.print.PrintAttributes;
-import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -38,12 +33,8 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import androidx.core.content.FileProvider;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import org.json.JSONObject;
 
@@ -55,24 +46,30 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
+/**
+ * Two WebViews:
+ *  - ui:  the app's own screens (assets/app.html)
+ *  - eng: hidden engine logged in to smart-radius.com; data is read from it with JS,
+ *         and it is shown full-screen when the user opens a page "in the panel".
+ */
 public class MainActivity extends Activity {
 
-    static final String HOME = "https://smart-radius.com/smart_a/chart/home";
+    static final String TAG = "SmartApp";
     static final String VERSION_URL = "https://github.com/sm0902556-sketch/msaeed-shop/releases/download/smartpanel/smartpanel-version.json";
     static final String APK_URL = "https://github.com/sm0902556-sketch/msaeed-shop/releases/download/smartpanel/SmartPanel.apk";
     static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
     static final String PRINT_HOOK = "(function(){if(!window.__msp){window.__msp=1;window.print=function(){try{AndroidPrint.print();}catch(e){}};}})();";
     static final int REQ_FILE = 11;
 
-    FrameLayout root, popupLayer, errorView;
-    SwipeRefreshLayout swipe;
-    WebView web, popup;
-    ProgressBar bar;
-    ValueCallback<Uri[]> fileCb;
+    WebView ui, eng, popup;
+    LinearLayout engBox, popupBox;
+    TextView engTitle;
     SharedPreferences prefs;
-    String mobileUa, lastFailedUrl;
-    long lastBack;
-    final Handler ui = new Handler(Looper.getMainLooper());
+    final Handler h = new Handler(Looper.getMainLooper());
+    String pendingLoad;
+    boolean panelShown;
+    ValueCallback<Uri[]> fileCb;
+    Intent startIntent;
 
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
@@ -80,218 +77,74 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("sp", MODE_PRIVATE);
-        getWindow().setStatusBarColor(Color.parseColor("#262A36"));
+        startIntent = getIntent();
+        getWindow().setStatusBarColor(Color.parseColor("#0B1220"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0B1220"));
 
-        root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#262A36"));
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#0B1220"));
 
-        swipe = new SwipeRefreshLayout(this);
-        web = new WebView(this);
-        setupWeb(web);
-        mobileUa = web.getSettings().getUserAgentString().replace("; wv", "");
-        applyUa(web);
-        swipe.addView(web, new ViewGroup.LayoutParams(-1, -1));
-        swipe.setColorSchemeColors(Color.parseColor("#8B5CF6"));
-        swipe.setOnChildScrollUpCallback((p, c) -> !prefs.getBoolean("pull", true) || web.getScrollY() > 0);
-        swipe.setOnRefreshListener(() -> web.reload());
-        root.addView(swipe, new FrameLayout.LayoutParams(-1, -1));
+        // ---- engine (bottom layer) ----
+        engBox = new LinearLayout(this);
+        engBox.setOrientation(LinearLayout.VERTICAL);
+        engBox.setBackgroundColor(Color.WHITE);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Color.parseColor("#0B1220"));
+        bar.setPadding(dp(4), dp(2), dp(8), dp(2));
+        Button back = flatBtn("✕ رجوع للتطبيق");
+        back.setOnClickListener(v -> hidePanel());
+        Button prn = flatBtn("🖨 طباعة");
+        prn.setOnClickListener(v -> doPrint(eng));
+        engTitle = new TextView(this);
+        engTitle.setTextColor(Color.parseColor("#94A3B8"));
+        engTitle.setTextSize(12);
+        engTitle.setSingleLine(true);
+        bar.addView(back);
+        bar.addView(prn);
+        bar.addView(engTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        bar.setVisibility(View.GONE);
+        bar.setTag("bar");
+        engBox.addView(bar, new LinearLayout.LayoutParams(-1, dp(48)));
+        eng = new WebView(this);
+        setupEngine(eng);
+        engBox.addView(eng, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(engBox, new FrameLayout.LayoutParams(-1, -1));
 
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        root.addView(bar, new FrameLayout.LayoutParams(-1, dp(3), Gravity.TOP));
+        // ---- popup windows opened by the panel (print pages etc.) ----
+        popupBox = new LinearLayout(this);
+        popupBox.setOrientation(LinearLayout.VERTICAL);
+        popupBox.setBackgroundColor(Color.WHITE);
+        popupBox.setVisibility(View.GONE);
 
-        buildErrorView();
-        popupLayer = new FrameLayout(this);
-        popupLayer.setVisibility(View.GONE);
-        root.addView(popupLayer, new FrameLayout.LayoutParams(-1, -1));
-
-        TextView fab = new TextView(this);
-        fab.setText("☰");
-        fab.setTextSize(20);
-        fab.setTextColor(Color.WHITE);
-        fab.setGravity(Gravity.CENTER);
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(Color.parseColor("#CC8B5CF6"));
-        fab.setBackground(g);
-        fab.setElevation(dp(6));
-        fab.setOnClickListener(v -> showMenu());
-        FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM | Gravity.LEFT);
-        fl.setMargins(dp(14), 0, 0, dp(18));
-        root.addView(fab, fl);
-
+        // ---- ui (top layer) ----
+        ui = new WebView(this);
+        WebSettings s = ui.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setTextZoom(100);
+        ui.setBackgroundColor(Color.parseColor("#0B1220"));
+        ui.addJavascriptInterface(new NativeBridge(), "Native");
+        ui.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                openExternal(r.getUrl().toString());
+                return true;
+            }
+        });
+        root.addView(ui, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(popupBox, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
-        cm.setAcceptThirdPartyCookies(web, true);
+        cm.setAcceptThirdPartyCookies(eng, true);
 
-        if (b != null) web.restoreState(b);
-        else web.loadUrl(HOME);
+        if (startIntent != null && startIntent.getBooleanExtra("demo", false)) prefs.edit().putBoolean("demo", true).apply();
+        ui.loadUrl("file:///android_asset/app.html");
         checkUpdate(false);
     }
 
-    void applyUa(WebView w) {
-        boolean desk = prefs.getBoolean("desktop", false);
-        WebSettings s = w.getSettings();
-        s.setUserAgentString(desk ? DESKTOP_UA : mobileUa);
-        s.setUseWideViewPort(desk);
-        s.setLoadWithOverviewMode(desk);
-    }
-
-    void setupWeb(WebView w) {
-        WebSettings s = w.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setBuiltInZoomControls(true);
-        s.setDisplayZoomControls(false);
-        s.setSupportZoom(true);
-        s.setSupportMultipleWindows(true);
-        s.setJavaScriptCanOpenWindowsAutomatically(true);
-        s.setTextZoom(100);
-        s.setAllowFileAccess(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        w.setBackgroundColor(Color.parseColor("#262A36"));
-        w.addJavascriptInterface(new PrintBridge(w), "AndroidPrint");
-        w.addJavascriptInterface(new DlBridge(), "AndroidDl");
-        w.setWebViewClient(new Client(w));
-        w.setWebChromeClient(new Chrome(w));
-        w.setDownloadListener((url, ua, cd, mime, len) -> download(w, url, cd, mime));
-    }
-
-    boolean isPanel(Uri u) {
-        String h = u.getHost();
-        return h != null && (h.equals("smart-radius.com") || h.endsWith(".smart-radius.com"));
-    }
-
-    void openExternal(String url) {
-        try {
-            Intent i;
-            if (url.startsWith("intent:")) {
-                i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
-                i.addCategory(Intent.CATEGORY_BROWSABLE);
-                i.setComponent(null);
-                i.setSelector(null);
-            } else {
-                i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            }
-            startActivity(i);
-        } catch (Exception e) {
-            toast("مفيش برنامج يفتح الرابط ده");
-        }
-    }
-
-    class Client extends WebViewClient {
-        final WebView owner;
-        Client(WebView w) { owner = w; }
-
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-            Uri u = r.getUrl();
-            String sc = u.getScheme();
-            if (("http".equals(sc) || "https".equals(sc)) && (isPanel(u) || owner == popup)) return false;
-            if ("about".equals(sc) || "blob".equals(sc) || "data".equals(sc) || "javascript".equals(sc)) return false;
-            openExternal(u.toString());
-            return true;
-        }
-
-        @Override
-        public void onPageFinished(WebView v, String url) {
-            v.evaluateJavascript(PRINT_HOOK, null);
-            if (v == web) swipe.setRefreshing(false);
-            CookieManager.getInstance().flush();
-        }
-
-        @Override
-        public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-            if (r.isForMainFrame() && v == web) {
-                lastFailedUrl = r.getUrl().toString();
-                swipe.setRefreshing(false);
-                errorView.setVisibility(View.VISIBLE);
-            }
-        }
-    }
-
-    class Chrome extends WebChromeClient {
-        final WebView owner;
-        Chrome(WebView w) { owner = w; }
-
-        @Override
-        public void onProgressChanged(WebView v, int p) {
-            if (v == web) {
-                bar.setProgress(p);
-                bar.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
-            }
-            v.evaluateJavascript(PRINT_HOOK, null);
-        }
-
-        @Override
-        public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message msg) {
-            openPopup();
-            ((WebView.WebViewTransport) msg.obj).setWebView(popup);
-            msg.sendToTarget();
-            return true;
-        }
-
-        @Override
-        public void onCloseWindow(WebView w) {
-            if (w == popup) closePopup();
-        }
-
-        @Override
-        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
-            if (fileCb != null) fileCb.onReceiveValue(null);
-            fileCb = cb;
-            try {
-                Intent i = p.createIntent();
-                i.setType("*/*");
-                startActivityForResult(Intent.createChooser(i, "اختار ملف"), REQ_FILE);
-            } catch (ActivityNotFoundException e) {
-                fileCb = null;
-                toast("مفيش برنامج لاختيار الملفات");
-                return false;
-            }
-            return true;
-        }
-    }
-
-    void openPopup() {
-        closePopup();
-        popup = new WebView(this);
-        setupWeb(popup);
-        applyUa(popup);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true);
-
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(Color.WHITE);
-        LinearLayout top = new LinearLayout(this);
-        top.setBackgroundColor(Color.parseColor("#262A36"));
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(6), dp(4), dp(6), dp(4));
-        Button close = smallBtn("✕ قفل");
-        close.setOnClickListener(v -> closePopup());
-        Button print = smallBtn("🖨 طباعة / PDF");
-        print.setOnClickListener(v -> doPrint(popup));
-        top.addView(close);
-        top.addView(print);
-        box.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        box.addView(popup, new LinearLayout.LayoutParams(-1, 0, 1f));
-        popupLayer.removeAllViews();
-        popupLayer.addView(box, new FrameLayout.LayoutParams(-1, -1));
-        popupLayer.setVisibility(View.VISIBLE);
-        // document.write popups don't fire page events, so keep re-hooking print
-        ui.postDelayed(new Runnable() {
-            @Override public void run() {
-                if (popup == null) return;
-                popup.evaluateJavascript(PRINT_HOOK, null);
-                ui.postDelayed(this, 400);
-            }
-        }, 200);
-    }
-
-    Button smallBtn(String t) {
+    Button flatBtn(String t) {
         Button b = new Button(this);
         b.setText(t);
         b.setAllCaps(false);
@@ -300,20 +153,202 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    void setupEngine(WebView w) {
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setUserAgentString(DESKTOP_UA);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setAllowFileAccess(true); // only for the bundled demo pages
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setTextZoom(100);
+        w.addJavascriptInterface(new EngBridge(), "Eng");
+        w.addJavascriptInterface(new PrintBridge(w), "AndroidPrint");
+        w.addJavascriptInterface(new DlBridge(), "AndroidDl");
+        w.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String sc = u.getScheme();
+                if ("http".equals(sc) || "https".equals(sc) || "file".equals(sc) || "about".equals(sc) || "blob".equals(sc) || "data".equals(sc)) {
+                    String host = u.getHost();
+                    if (host == null || host.endsWith("smart-radius.com") || "file".equals(sc)) return false;
+                    if (v == popup) return false;
+                }
+                openExternal(u.toString());
+                return true;
+            }
+
+            @Override public void onPageFinished(WebView v, String url) {
+                v.evaluateJavascript(PRINT_HOOK, null);
+                CookieManager.getInstance().flush();
+                if (v == eng) {
+                    engTitle.setText(url);
+                    if (pendingLoad != null) {
+                        final String id = pendingLoad;
+                        pendingLoad = null;
+                        toUi("App.cb(" + JSONObject.quote(id) + "," + JSONObject.quote(url) + ")");
+                    }
+                }
+            }
+
+            @Override public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                if (v == eng && r.isForMainFrame() && pendingLoad != null) {
+                    final String id = pendingLoad;
+                    pendingLoad = null;
+                    toUi("App.cb(" + JSONObject.quote(id) + ",'ERR')");
+                }
+            }
+        });
+        w.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView v, int p) { v.evaluateJavascript(PRINT_HOOK, null); }
+
+            @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message msg) {
+                openPopup();
+                ((WebView.WebViewTransport) msg.obj).setWebView(popup);
+                msg.sendToTarget();
+                return true;
+            }
+
+            @Override public void onCloseWindow(WebView w2) { if (w2 == popup) closePopup(); }
+
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                try {
+                    Intent i = p.createIntent();
+                    i.setType("*/*");
+                    startActivityForResult(Intent.createChooser(i, "اختار ملف"), REQ_FILE);
+                } catch (Exception e) {
+                    fileCb = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+        w.setDownloadListener((url, ua, cd, mime, len) -> download(w, url, cd, mime));
+    }
+
+    void toUi(String js) { h.post(() -> ui.evaluateJavascript(js, null)); }
+
+    // ================= bridges =================
+    class EngBridge {
+        @JavascriptInterface public void done(String id, String data) {
+            toUi("App.cb(" + JSONObject.quote(id) + "," + JSONObject.quote(data == null ? "null" : data) + ")");
+        }
+        @JavascriptInterface public void log(String s) { Log.i(TAG, "ENG " + s); }
+    }
+
+    class NativeBridge {
+        @JavascriptInterface public void load(String id, String url) {
+            h.post(() -> { pendingLoad = id; eng.loadUrl(url); });
+        }
+        @JavascriptInterface public void expect(String id) { h.post(() -> pendingLoad = id); }
+        @JavascriptInterface public void run(String id, String js) {
+            h.post(() -> eng.evaluateJavascript(js, null));
+        }
+        @JavascriptInterface public void showPanel(String url) {
+            h.post(() -> {
+                panelShown = true;
+                engBox.findViewWithTag("bar").setVisibility(View.VISIBLE);
+                eng.getSettings().setUserAgentString(prefs.getBoolean("panelMobile", true) ? null : DESKTOP_UA);
+                eng.getSettings().setUseWideViewPort(!prefs.getBoolean("panelMobile", true));
+                if (url != null && !url.isEmpty()) eng.loadUrl(url); else eng.reload();
+                ui.setVisibility(View.GONE);
+            });
+        }
+        @JavascriptInterface public String pref(String k) { return prefs.getString(k, ""); }
+        @JavascriptInterface public void setPref(String k, String v) { prefs.edit().putString(k, v).apply(); }
+        @JavascriptInterface public boolean demo() { return prefs.getBoolean("demo", false); }
+        @JavascriptInterface public String extra(String k) {
+            if (startIntent == null) return "";
+            String v = startIntent.getStringExtra(k);
+            return v == null ? "" : v;
+        }
+        @JavascriptInterface public void logout() {
+            h.post(() -> {
+                prefs.edit().remove("u").remove("p").putBoolean("demo", false).apply();
+                CookieManager.getInstance().removeAllCookies(null);
+                CookieManager.getInstance().flush();
+                eng.clearCache(true);
+                eng.loadUrl("about:blank");
+            });
+        }
+        @JavascriptInterface public void dial(String num) { openExternal("tel:" + num); }
+        @JavascriptInterface public void whatsapp(String num, String text) {
+            String n = num.replaceAll("[^0-9]", "");
+            if (n.startsWith("0")) n = "2" + n;
+            openExternal("https://wa.me/" + n + (text == null || text.isEmpty() ? "" : "?text=" + Uri.encode(text)));
+        }
+        @JavascriptInterface public void share(String text) {
+            h.post(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_TEXT, text);
+                startActivity(Intent.createChooser(i, "مشاركة"));
+            });
+        }
+        @JavascriptInterface public void toast(String s) { h.post(() -> Toast.makeText(MainActivity.this, s, Toast.LENGTH_SHORT).show()); }
+        @JavascriptInterface public void log(String s) { Log.i(TAG, s); }
+        @JavascriptInterface public int version() { return myVersion(); }
+        @JavascriptInterface public void checkUpdates() { checkUpdate(true); }
+        @JavascriptInterface public void exitApp() { h.post(() -> finish()); }
+    }
+
+    void hidePanel() {
+        panelShown = false;
+        engBox.findViewWithTag("bar").setVisibility(View.GONE);
+        eng.getSettings().setUserAgentString(DESKTOP_UA);
+        eng.getSettings().setUseWideViewPort(true);
+        ui.setVisibility(View.VISIBLE);
+        toUi("App.panelClosed&&App.panelClosed()");
+    }
+
+    // ================= popups / print / downloads =================
+    void openPopup() {
+        closePopup();
+        popup = new WebView(this);
+        setupEngine(popup);
+        LinearLayout top = new LinearLayout(this);
+        top.setBackgroundColor(Color.parseColor("#0B1220"));
+        Button c = flatBtn("✕ قفل");
+        c.setOnClickListener(v -> closePopup());
+        Button p = flatBtn("🖨 طباعة / PDF");
+        p.setOnClickListener(v -> doPrint(popup));
+        top.addView(c);
+        top.addView(p);
+        popupBox.removeAllViews();
+        popupBox.addView(top, new LinearLayout.LayoutParams(-1, dp(48)));
+        popupBox.addView(popup, new LinearLayout.LayoutParams(-1, 0, 1f));
+        popupBox.setVisibility(View.VISIBLE);
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (popup == null) return;
+                popup.evaluateJavascript(PRINT_HOOK, null);
+                h.postDelayed(this, 400);
+            }
+        }, 200);
+    }
+
     void closePopup() {
         if (popup != null) {
             WebView p = popup;
             popup = null;
-            popupLayer.removeAllViews();
+            popupBox.removeAllViews();
             p.destroy();
         }
-        popupLayer.setVisibility(View.GONE);
+        popupBox.setVisibility(View.GONE);
     }
 
     class PrintBridge {
         final WebView w;
         PrintBridge(WebView w) { this.w = w; }
-        @JavascriptInterface public void print() { ui.post(() -> doPrint(w)); }
+        @JavascriptInterface public void print() { h.post(() -> doPrint(w)); }
     }
 
     void doPrint(WebView w) {
@@ -321,26 +356,20 @@ public class MainActivity extends Activity {
         try {
             PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
             String name = "SmartRadius-" + System.currentTimeMillis();
-            PrintDocumentAdapter ad = w.createPrintDocumentAdapter(name);
-            pm.print(name, ad, new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+            pm.print(name, w.createPrintDocumentAdapter(name), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
         } catch (Exception e) {
-            toast("الطباعة مش متاحة: " + e.getMessage());
+            Toast.makeText(this, "الطباعة مش متاحة", Toast.LENGTH_SHORT).show();
         }
     }
 
-    // ---------- downloads ----------
     void download(WebView w, String url, String cd, String mime) {
         String name = URLUtil.guessFileName(url, cd, mime);
         if (url.startsWith("blob:")) {
-            String js = "(function(){var x=new XMLHttpRequest();x.open('GET','" + url + "',true);x.responseType='blob';"
-                    + "x.onload=function(){var r=new FileReader();r.onloadend=function(){AndroidDl.save(r.result," + JSONObject.quote(name) + ");};r.readAsDataURL(x.response);};x.send();})();";
-            w.evaluateJavascript(js, null);
+            w.evaluateJavascript("(function(){var x=new XMLHttpRequest();x.open('GET','" + url + "',true);x.responseType='blob';"
+                    + "x.onload=function(){var r=new FileReader();r.onloadend=function(){AndroidDl.save(r.result," + JSONObject.quote(name) + ");};r.readAsDataURL(x.response);};x.send();})();", null);
             return;
         }
-        if (url.startsWith("data:")) {
-            new DlBridge().save(url, name);
-            return;
-        }
+        if (url.startsWith("data:")) { saveData(url, name); return; }
         try {
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
             String ck = CookieManager.getInstance().getCookie(url);
@@ -351,130 +380,60 @@ public class MainActivity extends Activity {
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
             ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
-            toast("جاري تنزيل " + name);
+            Toast.makeText(this, "جاري تنزيل " + name, Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             openExternal(url);
         }
     }
 
-    class DlBridge {
-        @JavascriptInterface
-        public void save(String dataUrl, String name) {
-            try {
-                int comma = dataUrl.indexOf(',');
-                String head = dataUrl.substring(5, comma);
-                String mime = head.split(";")[0];
-                if (mime.isEmpty()) mime = "application/octet-stream";
-                byte[] data = head.contains("base64") ? Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
-                        : Uri.decode(dataUrl.substring(comma + 1)).getBytes("UTF-8");
-                if (name == null || name.isEmpty() || name.equals("downloadfile.bin")) name = "smart-" + System.currentTimeMillis();
-                Uri out;
-                if (Build.VERSION.SDK_INT >= 29) {
-                    ContentValues cv = new ContentValues();
-                    cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                    cv.put(MediaStore.Downloads.MIME_TYPE, mime);
-                    out = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-                    try (OutputStream os = getContentResolver().openOutputStream(out)) { os.write(data); }
-                } else {
-                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                    File f = new File(dir, name);
-                    try (FileOutputStream os = new FileOutputStream(f)) { os.write(data); }
-                    out = FileProvider.getUriForFile(MainActivity.this, "com.msaeed.smartpanel.files", f);
-                }
-                final Uri fu = out;
-                final String fm = mime, fn = name;
-                ui.post(() -> {
-                    toast("اتحفظ في التنزيلات: " + fn);
-                    try {
-                        Intent i = new Intent(Intent.ACTION_VIEW);
-                        i.setDataAndType(fu, fm);
-                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        startActivity(i);
-                    } catch (Exception ignored) { }
-                });
-            } catch (Exception e) {
-                ui.post(() -> toast("فشل حفظ الملف"));
+    void saveData(String dataUrl, String name) {
+        try {
+            int comma = dataUrl.indexOf(',');
+            String head = dataUrl.substring(5, comma);
+            String mime = head.split(";")[0];
+            if (mime.isEmpty()) mime = "application/octet-stream";
+            byte[] data = head.contains("base64") ? Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+                    : Uri.decode(dataUrl.substring(comma + 1)).getBytes("UTF-8");
+            if (name == null || name.isEmpty() || name.equals("downloadfile.bin")) name = "smart-" + System.currentTimeMillis();
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+                Uri out = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                try (OutputStream os = getContentResolver().openOutputStream(out)) { os.write(data); }
+            } else {
+                File f = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name);
+                try (FileOutputStream os = new FileOutputStream(f)) { os.write(data); }
             }
+            final String fn = name;
+            h.post(() -> Toast.makeText(this, "اتحفظ في التنزيلات: " + fn, Toast.LENGTH_LONG).show());
+        } catch (Exception e) {
+            h.post(() -> Toast.makeText(this, "فشل حفظ الملف", Toast.LENGTH_SHORT).show());
         }
     }
 
-    // ---------- error view ----------
-    void buildErrorView() {
-        errorView = new FrameLayout(this);
-        errorView.setBackgroundColor(Color.parseColor("#262A36"));
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setGravity(Gravity.CENTER);
-        TextView t = new TextView(this);
-        t.setText("مفيش اتصال باللوحة\nاتأكد من النت وجرب تاني");
-        t.setTextColor(Color.WHITE);
-        t.setTextSize(18);
-        t.setGravity(Gravity.CENTER);
-        Button b = new Button(this);
-        b.setText("إعادة المحاولة");
-        b.setOnClickListener(v -> {
-            errorView.setVisibility(View.GONE);
-            if (lastFailedUrl != null) web.loadUrl(lastFailedUrl); else web.reload();
-        });
-        l.addView(t);
-        l.addView(b);
-        errorView.addView(l, new FrameLayout.LayoutParams(-1, -1));
-        errorView.setVisibility(View.GONE);
-        root.addView(errorView, new FrameLayout.LayoutParams(-1, -1));
+    class DlBridge {
+        @JavascriptInterface public void save(String d, String n) { saveData(d, n); }
     }
 
-    // ---------- menu ----------
-    void showMenu() {
-        boolean desk = prefs.getBoolean("desktop", false);
-        boolean pull = prefs.getBoolean("pull", true);
-        String[] items = {
-                "🏠 الصفحة الرئيسية",
-                "🔄 تحديث الصفحة",
-                "◀ رجوع",
-                "🖨 طباعة الصفحة / حفظ PDF",
-                desk ? "📱 رجوع لوضع الموبايل" : "🖥 وضع الكمبيوتر (اللوحة كاملة)",
-                pull ? "⛔ إيقاف السحب للتحديث" : "✅ تشغيل السحب للتحديث",
-                "🚪 تسجيل خروج من التطبيق",
-                "⬆ البحث عن تحديث للبرنامج",
-                "ℹ عن البرنامج"
-        };
-        new AlertDialog.Builder(this).setTitle("لوحة سمارت").setItems(items, (d, i) -> {
-            switch (i) {
-                case 0: web.loadUrl(HOME); break;
-                case 1: web.reload(); break;
-                case 2: if (web.canGoBack()) web.goBack(); break;
-                case 3: doPrint(web); break;
-                case 4:
-                    prefs.edit().putBoolean("desktop", !desk).apply();
-                    applyUa(web);
-                    web.reload();
-                    break;
-                case 5: prefs.edit().putBoolean("pull", !pull).apply(); break;
-                case 6:
-                    new AlertDialog.Builder(this).setMessage("هتحتاج تكتب اليوزر والباسورد تاني. متأكد؟")
-                            .setPositiveButton("أيوه", (x, y) -> {
-                                CookieManager.getInstance().removeAllCookies(v -> {
-                                    CookieManager.getInstance().flush();
-                                    web.clearCache(true);
-                                    web.loadUrl(HOME);
-                                });
-                            }).setNegativeButton("لأ", null).show();
-                    break;
-                case 7: checkUpdate(true); break;
-                case 8: about(); break;
-            }
-        }).show();
+    // ================= misc =================
+    void openExternal(String url) {
+        try {
+            Intent i;
+            if (url.startsWith("intent:")) {
+                i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                i.addCategory(Intent.CATEGORY_BROWSABLE);
+                i.setComponent(null);
+                i.setSelector(null);
+            } else i = new Intent(url.startsWith("tel:") ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(i);
+        } catch (Exception e) {
+            h.post(() -> Toast.makeText(this, "مفيش برنامج يفتح ده", Toast.LENGTH_SHORT).show());
+        }
     }
 
     int myVersion() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception e) { return 0; }
-    }
-
-    void about() {
-        new AlertDialog.Builder(this).setTitle("لوحة سمارت")
-                .setMessage("تطبيق لإدارة لوحة Smart Radius من الموبايل\n\nالمبرمج محمد سعيد\nواتساب: 01123840671\n\nالإصدار " + myVersion())
-                .setPositiveButton("واتساب", (d, i) -> openExternal("https://wa.me/201123840671"))
-                .setNegativeButton("تمام", null).show();
     }
 
     void checkUpdate(boolean manual) {
@@ -483,7 +442,6 @@ public class MainActivity extends Activity {
                 HttpURLConnection c = (HttpURLConnection) new URL(VERSION_URL).openConnection();
                 c.setConnectTimeout(8000);
                 c.setReadTimeout(8000);
-                c.setInstanceFollowRedirects(true);
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
                     String line;
@@ -491,23 +449,20 @@ public class MainActivity extends Activity {
                 }
                 JSONObject j = new JSONObject(sb.toString());
                 int code = j.optInt("code");
-                String notes = j.optString("notes");
-                ui.post(() -> {
+                h.post(() -> {
                     if (isFinishing()) return;
                     if (code > myVersion()) {
-                        new AlertDialog.Builder(this).setTitle("فيه تحديث جديد " + j.optString("name"))
-                                .setMessage(notes)
+                        new android.app.AlertDialog.Builder(this).setTitle("فيه تحديث جديد " + j.optString("name"))
+                                .setMessage(j.optString("notes"))
                                 .setPositiveButton("تنزيل التحديث", (d, i) -> openExternal(APK_URL))
                                 .setNegativeButton("بعدين", null).show();
-                    } else if (manual) toast("إنت على آخر نسخة");
+                    } else if (manual) Toast.makeText(this, "إنت على آخر نسخة", Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception e) {
-                if (manual) ui.post(() -> toast("مقدرتش أوصل لسيرفر التحديثات"));
+                if (manual) h.post(() -> Toast.makeText(this, "مقدرتش أوصل لسيرفر التحديثات", Toast.LENGTH_SHORT).show());
             }
         }).start();
     }
-
-    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
@@ -520,21 +475,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (popup != null) {
-            if (popup.canGoBack()) popup.goBack(); else closePopup();
-            return;
-        }
-        if (errorView.getVisibility() == View.VISIBLE) errorView.setVisibility(View.GONE);
-        if (web.canGoBack()) { web.goBack(); return; }
-        if (System.currentTimeMillis() - lastBack < 2000) { super.onBackPressed(); return; }
-        lastBack = System.currentTimeMillis();
-        toast("دوس رجوع تاني للخروج");
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle out) {
-        super.onSaveInstanceState(out);
-        web.saveState(out);
+        if (popup != null) { if (popup.canGoBack()) popup.goBack(); else closePopup(); return; }
+        if (panelShown) { if (eng.canGoBack()) eng.goBack(); else hidePanel(); return; }
+        ui.evaluateJavascript("App.back()", v -> { if (!"true".equals(v)) finish(); });
     }
 
     @Override

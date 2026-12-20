@@ -1,0 +1,6 @@
+<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>Smart Radius</title></head><body><header><p>Smart Radius</p></header>
+<div class="alert alert-danger" id="e" style="display:none">بيانات الدخول غير صحيحة</div>
+<form id="f" onsubmit="event.preventDefault();var u=document.querySelector('[name=username]').value,p=document.querySelector('[name=password]').value;if(u==='demo'&&p==='demo'){location.href='home.html'}else{location.href='login.html?err=1'}">
+<label>اسم المستخدم</label><input name="username" type="text"><label>كلمة السر</label><input name="password" type="password">
+<input type="checkbox" name="remember"> تذكرنى ؟<button type="submit">دخول</button></form>
+<script>if(location.search.indexOf('err')>0)document.getElementById('e').style.display='block'</script></body></html>
