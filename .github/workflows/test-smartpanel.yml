@@ -22,6 +22,7 @@ jobs:
             adb logcat -c
             adb shell am start -n com.msaeed.smartpanel/.MainActivity
             sleep 25
+            adb shell uiautomator dump /sdcard/ui1.xml >/dev/null 2>&1; echo UI1; adb shell cat /sdcard/ui1.xml | grep -o 'text="[^"]*"' | grep -v '=""' | head -40
             adb exec-out screencap -p > shot1.png
             adb shell pidof com.msaeed.smartpanel && echo APP_ALIVE || echo APP_DEAD
             adb shell input tap 75 1820
@@ -36,6 +37,9 @@ jobs:
             adb logcat -d -b crash > crash.txt || true
             adb logcat -d | grep -iE "smartpanel|chromium|AndroidRuntime" | tail -200 > log.txt || true
             cat crash.txt
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"\|content-desc="[^"]*"' | grep -v '=""' | head -60
+            echo SHOT1_B64_START; base64 -w0 shot1.png; echo; echo SHOT1_B64_END
+            echo SHOT2_B64_START; base64 -w0 shot2_menu.png; echo; echo SHOT2_B64_END
       - uses: actions/upload-artifact@v4
         if: always()
         with:
