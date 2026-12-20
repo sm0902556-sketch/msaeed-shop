@@ -21,18 +21,17 @@ jobs:
           disable-animations: true
           script: |
             adb install -r SmartPanel.apk
-            P=com.msaeed.smartpanel/.MainActivity
-            adb shell am start -S -n $P --ez demo true --es autologin demo:demo; sleep 14; adb exec-out screencap -p > d1_home.png
-            adb shell am start -S -n $P --ez demo true --es screen users; sleep 12; adb exec-out screencap -p > d2_users.png
-            adb shell am start -S -n $P --ez demo true --es screen users --es then more; sleep 16; adb exec-out screencap -p > d3_users_more.png
-            adb shell am start -S -n $P --ez demo true --es screen users --es then sheet; sleep 13; adb exec-out screencap -p > d4_sheet.png
-            adb shell am start -S -n $P --ez demo true --es screen online; sleep 12; adb exec-out screencap -p > d5_online.png
-            adb shell am start -S -n $P --ez demo true --es screen cards; sleep 12; adb exec-out screencap -p > d6_cards.png
-            adb shell am start -S -n $P --ez demo true --es screen more; sleep 6; adb exec-out screencap -p > d7_more.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es autologin demo:demo; sleep 14; adb exec-out screencap -p > d1_home.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen users; sleep 12; adb exec-out screencap -p > d2_users.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen users --es then more; sleep 16; adb exec-out screencap -p > d3_users_more.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen users --es then sheet; sleep 13; adb exec-out screencap -p > d4_sheet.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen online; sleep 12; adb exec-out screencap -p > d5_online.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen cards; sleep 12; adb exec-out screencap -p > d6_cards.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen more; sleep 6; adb exec-out screencap -p > d7_more.png
             adb shell pidof com.msaeed.smartpanel && echo APP_ALIVE_DEMO || echo APP_DEAD_DEMO
             adb shell pm clear com.msaeed.smartpanel
             adb logcat -c
-            adb shell am start -S -n $P --es probe 1; sleep 25; adb exec-out screencap -p > r1_real_login.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --es probe 1; sleep 25; adb exec-out screencap -p > r1_real_login.png
             adb logcat -d | grep -E "SmartApp" | tail -20 > probe.txt || true
             cat probe.txt
             adb logcat -d -b crash > crash.txt || true
