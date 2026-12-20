@@ -34,6 +34,8 @@ jobs:
             adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen users --es then renew; sleep 20; adb exec-out screencap -p > e2_renew.png
             adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen print; sleep 14; adb exec-out screencap -p > f1_print.png
             adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen print --es then go; sleep 20; adb exec-out screencap -p > f2_printdlg.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen cards --es then gprint; sleep 20; adb exec-out screencap -p > g1_gprint.png
+            adb shell am start -S -n com.msaeed.smartpanel/.MainActivity --ez demo true --es screen users --es then sheet; sleep 18; adb exec-out screencap -p > g2_usersheet.png
             adb shell pidof com.msaeed.smartpanel && echo APP_ALIVE_DEMO || echo APP_DEAD_DEMO
             adb shell pm clear com.msaeed.smartpanel
             adb logcat -c

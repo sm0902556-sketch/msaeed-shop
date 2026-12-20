@@ -175,13 +175,14 @@ async function E_table() {
     }
     return out;
   };
+  const okT = t => !t.closest('.modal,[role=dialog],.swal2-popup') && (t.offsetParent !== null || t.closest('.dataTables_wrapper'));
   for (let i = 0; i < 48; i++) {
     const b = document.querySelector('.dataTables_processing,.loading,.spinner-border');
-    if (document.querySelector('table tbody tr') && !(b && b.offsetParent)) break;
+    if ([...document.querySelectorAll('table')].some(t => okT(t) && t.querySelector('tbody tr')) && !(b && b.offsetParent)) break;
     await sleep(250);
   }
   await sleep(150);
-  const ts = [...document.querySelectorAll('table')];
+  const ts = [...document.querySelectorAll('table')].filter(okT);
   const title = clean(((document.querySelector('.card-title,.card-header h4,.card-header,h4,h3') || {}).innerText || document.title)).split('\n')[0];
   if (!ts.length) {
     const root = document.querySelector('main,.content-body,.page-content,.main-content,.content') || document.body;
@@ -209,7 +210,7 @@ async function E_table() {
 async function E_next() {
   const sleep = t => new Promise(r => setTimeout(r, t));
   const clean = s => (s || '').replace(/[\uE000-\uF8FF]/g, '').trim();
-  const first = () => { const r = document.querySelector('table tbody tr'); return r ? r.innerText : ''; };
+  const first = () => { const r = [...document.querySelectorAll('table tbody tr')].find(x => !x.closest('.modal,[role=dialog]')); return r ? r.innerText : ''; };
   const before = first();
   const nx = [...document.querySelectorAll('.pagination a,.pagination button,a.page-link,.paginate_button,a,button')].find(e => /^(التالى|التالي|Next)/.test(clean(e.innerText)));
   if (!nx) return {ok: false};
@@ -327,8 +328,10 @@ function rowModel(d, row) {
   if (ni === 0 || (h[0] || '').includes('اسم')) {
     name = c0.filter(x => !/^\d+$/.test(x) && !TYPES.test(x)).slice(-1)[0] || '';
   } else if (ni > 0) name = val(row, ni);
+  if (/^[-—\s]*$/.test(name)) name = '';
+  if (!name) { const ui = col(h, /اسم المستخدم|الكود|السيريال|رقم الكارت|الكارت/); const v = val(row, ui); if (v && !/^[-—\s]*$/.test(v)) name = v; }
   if (!name) {
-    for (let i = 0; i < row.c.length; i++) { const v = val(row, i); if (v && !/^[\d#\s]+$/.test(v)) { name = v; break; } }
+    for (let i = 0; i < row.c.length; i++) { const v = val(row, i); if (v && !/^[\d#\s]+$/.test(v) && !/^[-—\s]*$/.test(v)) { name = v; break; } }
   }
   const m = {type, name, tips: row.tips || [], links: row.links || [], fields: []};
   h.forEach((hh, i) => {
@@ -348,6 +351,11 @@ function rowModel(d, row) {
   m.ip = val(row, col(h, /ايبى|IP/i));
   m.user = val(row, col(h, /اسم المستخدم/));
   m.mac = val(row, col(h, /الماك/));
+  m.cat = val(row, col(h, /الفئة|فئة/));
+  if (m.usage.length === 1) {
+    const q = /([\d.]+)\s*(جيجا|GB|ميجا|MB)/i.exec(m.offer + ' ' + m.cat);
+    if (q) m.usage = [m.usage[0], q[1] + (/جيجا|GB/i.test(q[2]) ? ' GB' : ' MB')];
+  }
   const allv = row.c.map(x => x.join(' '));
   m.phone = (allv.find(x => /^01\d{9}$/.test(x.trim())) || '').trim();
   m.online = m.last === 'متصل' || /online/.test(location.hash);
@@ -365,7 +373,7 @@ function itemHTML(m, idx, ctx) {
   if (m.offer) kv.push(['العرض', m.offer]);
   if (m.exp) kv.push(['الانتهاء', m.exp]);
   if (m.last && m.last !== 'متصل') kv.push(['آخر اتصال', m.last]);
-  if (m.time) kv.push(['الوقت', m.time]);
+  if (m.time && ctx !== 'online') kv.push(['الوقت', m.time]);
   if (m.ip) kv.push(['IP', m.ip]);
   if (m.debt && !/لا يوجد/.test(m.debt) && m.debt !== '0') kv.push(['ديون', m.debt]);
   if (!kv.length) m.fields.filter(f => f[1] !== m.name).slice(0, 4).forEach(f => kv.push(f));
@@ -374,9 +382,12 @@ function itemHTML(m, idx, ctx) {
     const a = sizeGB(m.usage[0]), b = m.usage.slice(1).join(' ').split('+').map(sizeGB).reduce((x, y) => (x || 0) + (y || 0), 0);
     if (a != null && b) { const pc = Math.min(100, a / b * 100); bar = `<div class="kv"><span>الاستهلاك <b><bdi>${esc(m.usage[0])}</bdi></b> من <b><bdi>${esc(m.usage.slice(1).join(' '))}</bdi></b></span></div><div class="bar ${pc > 85 ? 'hi' : ''}"><i style="width:${pc.toFixed(1)}%"></i></div>`; }
   } else if (m.usage.length === 1) kv.unshift(['الاستهلاك', m.usage[0]]);
+  const on = ctx === 'users' || ctx === '_x' ? onlineOf(m) : null;
+  if (on && on.time) kv.unshift(['🟢 أونلاين من', arDur(on.time)]);
+  if (ctx === 'online' && m.time) { const k = kv.findIndex(x => x[0] === 'الوقت'); if (k >= 0) kv.splice(k, 1); kv.unshift(['🟢 أونلاين من', arDur(m.time)]); }
   const expired = m.exp && /^\d{4}-\d\d-\d\d$/.test(m.exp) && m.exp < today();
   return `<div class="item" onclick="openRow(${idx})"><div class="h">
-    ${(ctx === 'users' || ctx === 'online') ? `<span class="dot ${m.last === 'متصل' || ctx === 'online' ? 'on' : ''}"></span>` : ''}
+    ${(ctx === 'users' || ctx === 'online') ? `<span class="dot ${m.last === 'متصل' || ctx === 'online' || on ? 'on' : ''}"></span>` : ''}
     <div class="n">${esc(m.name || '—')}</div>
     ${expired ? '<span class="tag">منتهي</span>' : ''}
     ${m.type ? `<span class="badge ${m.type}">${m.type}</span>` : ''}</div>
@@ -468,6 +479,19 @@ function openStat(url, label) {
   tab = 'users'; S._x = {t: label, chips: [[label, path]]}; listScreen('_x', 0);
 }
 
+let ONL = {t: 0, byName: {}, byMac: {}};
+function arDur(t) { return (t || '').replace(/\b0\s*[dhm]\s*/g, '').replace(/(\d+)\s*d/g, '$1 يوم ').replace(/(\d+)\s*h/g, '$1 ساعة ').replace(/(\d+)\s*m(?!b)/gi, '$1 دقيقة ').replace(/(\d+)\s*s\b/g, '$1 ثانية').replace(/\s+/g, ' ').trim(); }
+async function refreshOnline() {
+  if (Date.now() - ONL.t < 90000) return;
+  try {
+    await nav('/smart_a/online/users');
+    const d = await run(E_table, null, 25000); if (!d) return;
+    const byName = {}, byMac = {};
+    d.rows.forEach(r => { const m = rowModel(d, r); const e = {time: m.time, ip: m.ip, usage: m.usage.join(' ')}; if (m.name) byName[m.name] = e; if (m.mac) byMac[m.mac.toUpperCase()] = e; });
+    ONL = {t: Date.now(), byName, byMac};
+  } catch (e) { if (e.message === 'login') throw e; }
+}
+function onlineOf(m) { return ONL.byName[m.name] || (m.user && ONL.byMac[m.user.toUpperCase()]) || (m.mac && ONL.byMac[m.mac.toUpperCase()]) || null; }
 async function listScreen(key, ci, keepQuery) {
   const sec = S[key]; if (!sec) return;
   if (key !== '_x') tab = key;
@@ -479,6 +503,8 @@ async function listScreen(key, ci, keepQuery) {
     `${(key === 'cards' || key === 'charge') && !/groups|categories|outlets/.test(chip[1]) ? `<button class="ib" onclick="printCards({path:'${esc(chip[1])}',title:'${esc(chip[0])}'})" title="طباعة الكروت">🖨</button>` : ''}<button class="ib" onclick="panel('${esc(chip[1])}')" title="افتح في اللوحة">⧉</button><button class="ib" onclick="listScreen('${key}',${ci})">⟳</button>`);
   if (sec.add) $('#app').insertAdjacentHTML('beforeend', `<button class="fab" onclick="rfOpen({url:'${sec.add}',ret:()=>listScreen('${key}',${ci})})">+</button>`);
   try {
+    if (key === 'users' || (key === '_x' && /users/.test(chip[1]))) await refreshOnline();
+    if (cur !== my) return;
     await nav(chip[1]);
     const d = await run(E_table, null, 30000);
     if (cur !== my) return;
@@ -486,7 +512,7 @@ async function listScreen(key, ci, keepQuery) {
     my.d = d; my.rows = d.rows.map(r => rowModel(d, r));
     renderList();
     const th = Native.extra('then');
-    if (th && !my.tested) { my.tested = 1; if (th === 'more') loadMore(); else if (th === 'sheet') openRow(0); else if (th === 'actions') rowActions(0); else if (th === 'renew') rowActions(0).then(() => { const a = window.__acts; const b = a && a.r.btns.find(x => /تجديد/.test(x.text)); if (b) actGo(b.id); }); else if (th.startsWith('search:')) { $('#q').value = th.slice(7); serverSearch(); } }
+    if (th && !my.tested) { my.tested = 1; if (th === 'more') loadMore(); else if (th === 'sheet') openRow(0); else if (th === 'actions') rowActions(0); else if (th === 'renewq') renewQuick(0); else if (th === 'gprint') quickAct(0, /طباع/, 'طباعة'); else if (th === 'renew') rowActions(0).then(() => { const a = window.__acts; const b = a && a.r.btns.find(x => /تجديد/.test(x.text)); if (b) actGo(b.id); }); else if (th.startsWith('search:')) { $('#q').value = th.slice(7); serverSearch(); } }
   } catch (e) { if (e.message !== 'login' && cur === my) errorView(() => listScreen(key, ci)); }
 }
 function renderList() {
@@ -526,12 +552,26 @@ function openRow(i) {
   const m = cur.rows[i]; if (!m) return;
   let h = `<div class="grip"></div><div class="h" style="display:flex;align-items:center;margin-bottom:6px"><h3 style="margin:0;flex:1">${esc(m.name)}</h3>${m.type ? `<span class="badge ${m.type}">${m.type}</span>` : ''}</div>`;
   if (m.tips.length) h += `<div style="display:flex;flex-wrap:wrap;margin-bottom:6px">${m.tips.map(t => `<span class="tag g" style="margin:0 0 6px 6px">${esc(t)}</span>`).join('')}</div>`;
+  const on = onlineOf(m) || (cur.key === 'online' && m.time ? {time: m.time, ip: m.ip} : null);
+  const pc = usedPct(m);
+  if (on || m.last === 'متصل') h += `<div class="item" style="border-color:rgba(61,214,140,.5);display:flex;align-items:center"><span class="dot on" style="margin-left:10px"></span><div style="flex:1"><b>أونلاين دلوقتي</b>${on && on.time ? `<div class="kv"><span>بقاله <b>${esc(arDur(on.time))}</b></span>${on.ip ? `<span>IP <b><bdi>${esc(on.ip)}</bdi></b></span>` : ''}</div>` : ''}</div></div>`;
+  else if (m.last) h += `<div class="item" style="display:flex;align-items:center"><span class="dot" style="margin-left:10px"></span><div>آخر اتصال: <b>${esc(m.last)}</b></div></div>`;
+  if (pc != null) {
+    const used = sizeGB(m.usage[0]), tot = m.usage.slice(1).join(' ').split('+').map(sizeGB).reduce((x, y) => (x || 0) + (y || 0), 0);
+    const left = Math.max(0, tot - used);
+    h += `<div class="item"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>الجيجات</b><b style="font-size:22px;color:${pc >= 85 ? 'var(--rd)' : pc >= 50 ? 'var(--yl)' : 'var(--ac2)'}">${pc.toFixed(0)}%</b></div>
+      <div class="bar ${pc > 85 ? 'hi' : ''}" style="height:12px;margin:10px 0"><i style="width:${Math.min(100, pc).toFixed(1)}%"></i></div>
+      <div class="kv"><span>استهلك <b><bdi>${esc(m.usage[0])}</bdi></b></span><span>من <b><bdi>${esc(m.usage.slice(1).join(' '))}</bdi></b></span><span>فاضل <b><bdi>${left.toFixed(2)} GB</bdi></b></span></div></div>`;
+  }
+  if (cur.key === 'users' || (cur.key === '_x' && /users/.test(cur.path))) h += `<button class="btn" style="margin:4px 0 8px" onclick="renewQuick(${i})">🔄 تجديد الاشتراك</button>
+    <div style="display:flex;margin-bottom:8px"><button class="btn sm s" style="flex:1;margin-left:6px;border-color:var(--rd)" onclick="quickAct(${i},/ايقاف|إيقاف/,'إيقاف')">⏸️ إيقاف العميل</button><button class="btn sm s" style="flex:1" onclick="quickAct(${i},/تشغيل/,'تشغيل')">▶️ تشغيل العميل</button></div>
+    <div style="display:flex;margin-bottom:10px"><button class="btn sm s" style="flex:1;margin-left:6px" onclick="quickAct(${i},/سجل الاستهلاك/,'سجل الاستهلاك')">📊 سجل الاستهلاك</button><button class="btn sm s" style="flex:1" onclick="quickAct(${i},/سجل المدفوعات/,'سجل المدفوعات')">🧾 سجل المدفوعات</button></div>`;
   h += m.fields.map(f => `<div class="dl"><span>${esc(f[0])}</span><b><bdi>${esc(f[1])}</bdi></b></div>`).join('');
   h += '<div class="acts">';
   if (m.phone) h += `<button class="btn sm" onclick="Native.dial('${m.phone}')">📞 اتصال</button><button class="btn sm s" onclick="Native.whatsapp('${m.phone}','')">💬 واتساب</button>`;
   if (m.phone && m.exp) h += `<button class="btn sm s" style="grid-column:span 2" onclick="remind(${i})">⏰ تذكير بالتجديد على واتساب</button>`;
   const seen = new Set();
-  if ((cur.key === 'cards' || cur.key === 'charge') && /groups/.test(cur.path)) h += `<button class="btn sm" style="grid-column:span 2" onclick="printCards({path:'${cur.key === 'charge' ? '/smart_a/chargings' : '/smart_a/cards'}',search:'${esc(m.name)}',groupName:'${esc(m.name)}',title:'${esc(m.name)}'})">🖨 طباعة كروت المجموعة دي</button>`;
+  if ((cur.key === 'cards' || cur.key === 'charge') && /groups/.test(cur.path)) h += `<button class="btn sm" style="grid-column:span 2" onclick="quickAct(${i},/طباع/,'طباعة الكروت')">🖨 طباعة الكروت (بتصميماتك)</button><button class="btn sm s" style="grid-column:span 2" onclick="quickAct(${i},/اكسيل|نصى|نصي/,'تحميل اكسيل')">📥 تحميل الكروت اكسيل / نصي</button><button class="btn sm s" style="grid-column:span 2" onclick="rowActions(${i})">⚙️ كل الخيارات (تعديل، حذف…)</button><button class="btn sm s" style="grid-column:span 2" onclick="printCards({path:'${cur.key === 'charge' ? '/smart_a/chargings' : '/smart_a/cards'}',search:'${esc(m.name)}',groupName:'${esc(m.name)}',title:'${esc(m.name)}'})">⚡ طباعة سريعة من التطبيق</button>`;
   if ((cur.key === 'cards' || cur.key === 'charge') && !/groups|categories|outlets/.test(cur.path)) h += `<button class="btn sm s" style="grid-column:span 2" onclick="printOne(${i})">🖨 طباعة الكارت ده</button>`;
   if (cur.key === 'users' || (cur.key === '_x' && /users/.test(cur.path))) h += `<button class="btn sm" style="grid-column:span 2" onclick="rowActions(${i})">⚙️ إجراءات (تجديد، عرض، رصيد، إيقاف…)</button>`;
   m.links.forEach(l => { if (seen.has(l.h) || /^https?:\/\/(10\.|192\.168\.)/.test(l.h)) return; seen.add(l.h); h += `<button class="btn sm s" style="grid-column:span 2" onclick="rfOpen({url:'${esc(l.h)}',title:'${esc(l.t || 'تعديل')}',ret:()=>listScreen(cur.key,cur.ci)})">✏️ ${esc(l.t || 'فتح')}</button>`; });
@@ -642,18 +682,30 @@ async function E_form() {
     const it = {k: 'in', id: idOf(el), type: tag === 'TEXTAREA' ? 'textarea' : (type || 'text'), label: labelOf(el), value: el.value, ph: clean(el.placeholder || ''), req: el.required, ro: el.readOnly || el.disabled};
     known.add(it.label); known.add(it.ph); items.push(it);
   }
+  const imgs = [...box.querySelectorAll('img,canvas')].filter(im => vis(im) && (im.tagName === 'CANVAS' ? im.width > 80 : (im.naturalWidth || im.width) > 80)).slice(0, 4).map(im => { try { return im.tagName === 'CANVAS' ? im.toDataURL('image/png') : im.src; } catch (e) { return ''; } }).filter(Boolean);
   const info = [];
   if (kind !== 'page') {
     const seen = new Set();
     for (const raw of (box.innerText || '').split('\n')) {
       const l = clean(raw);
       if (!l || l.length > 160 || known.has(l) || seen.has(l)) continue;
+      let rest = l; [...known].filter(Boolean).sort((x, y) => y.length - x.length).forEach(k => { rest = rest.split(k).join(''); });
+      if (!rest.replace(/[\s←→<>|•·-]/g, '')) continue;
       seen.add(l); info.push(l);
       if (info.length > 40) break;
     }
   }
+  const tables = [];
+  for (const t of box.querySelectorAll('table')) {
+    if (!vis(t)) continue;
+    const hs = [...t.querySelectorAll('thead th')].map(x => clean(x.innerText));
+    const rows = [...t.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => clean(td.innerText))).filter(r => r.join('').trim()).slice(0, 200);
+    tables.push({hs, rows});
+    t.querySelectorAll('th,td').forEach(x => known.add(clean(x.innerText)));
+  }
+  if (tables.length) { const kn = [...known]; for (let i = info.length - 1; i >= 0; i--) if (kn.includes(info[i]) || tables.some(tb => tb.rows.some(r => r.join(' ') === info[i] || r.includes(info[i])))) info.splice(i, 1); }
   const errs = [...box.querySelectorAll('.invalid-feedback,.text-danger,.error,.alert-danger,.swal2-validation-message')].filter(vis).map(e => clean(e.innerText)).filter(Boolean);
-  return {kind, title, items, info, errs, url: location.href};
+  return {kind, title, items, info, errs, tables, imgs, url: location.href};
 }
 async function E_set(a) {
   const el = document.querySelector('[data-msid="' + a.id + '"]');
@@ -698,23 +750,32 @@ async function E_result() {
 async function E_rowMenu(a) {
   const sleep = t => new Promise(r => setTimeout(r, t));
   const clean = s => (s || '').replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim();
-  const rows = [...document.querySelectorAll('table tbody > tr')];
-  const tr = rows.find(r => [...r.children].some(td => clean(td.innerText) === a.key)) || rows.find(r => a.name && [...r.children].some(td => clean(td.innerText) === a.name));
+  const rows = [...document.querySelectorAll('table tbody > tr')].filter(x => !x.closest('.modal,[role=dialog]') && !x.classList.contains('child') && !(x.children.length === 1 && x.children[0].colSpan > 1));
+  let tr = null;
+  if (a.key) tr = rows.find(r => [...r.children].some(td => clean(td.innerText) === a.key)) || rows.find(r => a.name && [...r.children].some(td => clean(td.innerText) === a.name));
+  const lines = el => { const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const p = n.parentElement; if (p && /^(SCRIPT|STYLE|OPTION)$/.test(p.tagName)) continue; if (p && p.closest('.d-none,[hidden],.modal,.dropdown-menu')) continue; const t = clean(n.nodeValue); if (t) out.push(t); } return out; };
+  const sigOf = r => [...r.children].filter(c => c.tagName === 'TD' || c.tagName === 'TH').map(td => lines(td).join(' ')).join(' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!tr && a.idx != null && a.sig) { const c = rows[a.idx]; if (c && sigOf(c) === a.sig) tr = c; }
+  if (!tr && a.sig) tr = rows.find(r => sigOf(r) === a.sig);
   if (!tr) return {ok: false, why: 'notfound'};
   document.querySelectorAll('table tbody input[type=checkbox]:checked').forEach(c => { if (!tr.contains(c)) c.click(); });
   const td = tr.querySelector('td');
-  const gear = [...td.querySelectorAll('*')].find(e => e.tagName !== 'INPUT' && getComputedStyle(e).cursor === 'pointer' && !e.querySelector('input'));
-  const cb = td.querySelector('input[type=checkbox]');
-  if (gear) gear.click(); else if (cb) { if (!cb.checked) cb.click(); const o = [...document.querySelectorAll('button')].find(b => /خيارات/.test(b.innerText)); if (o) o.click(); }
+  const cb = tr.querySelector('input[type=checkbox]');
+  const optsBtn = [...document.querySelectorAll('button,a')].filter(b => b.offsetParent !== null && !b.closest('table,.modal')).find(b => /^خيارات$/.test(clean(b.innerText)));
+  const gear = [...td.querySelectorAll('*')].find(e => e.tagName !== 'INPUT' && getComputedStyle(e).cursor === 'pointer' && !e.querySelector('input') && !clean(e.innerText).match(/\d{4}-\d\d/));
+  if (gear) gear.click();
+  else if (cb && optsBtn) { if (!cb.checked) cb.click(); await sleep(150); optsBtn.click(); }
+  else if (cb) { if (!cb.checked) cb.click(); }
   for (let i = 0; i < 30; i++) {
     await sleep(150);
     const m = [...document.querySelectorAll('.modal.show,.modal.in,[role=dialog]')].filter(x => x.offsetParent !== null || getComputedStyle(x).position === 'fixed')[0];
-    if (m && m.querySelectorAll('button').length > 2) {
+    if (m && m.querySelectorAll('button,a.btn').length >= 2) {
       let n = +(window.__msn || 0);
       const btns = [...m.querySelectorAll('button,a.btn')].filter(b => b.offsetParent !== null).map(b => { if (!b.dataset.msid) b.dataset.msid = 'm' + (++n); window.__msn = n; return {id: b.dataset.msid, text: clean(b.innerText)}; }).filter(b => b.text && !/^(close|×)$/i.test(b.text));
       if (cb && !cb.checked) cb.click();
       return {ok: true, btns};
     }
+    if (i === 8 && !gear && optsBtn && cb && cb.checked) optsBtn.click();
   }
   return {ok: false, why: 'nomodal'};
 }
@@ -737,6 +798,10 @@ async function rfRefresh(note) {
   const my = RF; const f = await run(E_form, null, 15000);
   if (RF !== my) return;
   if (!f) return errorView(() => rfRefresh());
+  if (f.kind === 'alert' && !f.items.some(i => i.k !== 'btn') && f.items.length <= 2 && !f.items.some(i => /نعم|تأكيد|تاكيد|yes|confirm/i.test(i.text))) {
+    const okb = f.items.find(i => i.k === 'btn'); if (okb) await run(E_click, {id: okb.id});
+    return rfDone(f.title + (f.info.length ? ' — ' + f.info.join(' ') : ''), !/خطأ|فشل|error/i.test(f.title));
+  }
   my.f = f; my.note = note || my.note; renderRF();
 }
 const CANCEL = /^(تراجع|إلغاء|الغاء|اغلاق|إغلاق|رجوع|close|cancel|لا)$/i;
@@ -747,6 +812,10 @@ function renderRF() {
   if (my.note) h += `<div class="item" style="border-color:var(--ac)">${esc(my.note)}</div>`;
   if (f.errs.length) h += `<div class="err" style="display:block">${f.errs.map(esc).join('<br>')}</div>`;
   const inf = f.info.filter(l => !CANCEL.test(l)); if (inf.length) h += `<div class="item" style="font-size:13.5px;line-height:1.9">${inf.map(l => `<div>${esc(l)}</div>`).join('')}</div>`;
+  (f.imgs || []).forEach(src => { h += `<div class="item" style="padding:6px;background:#fff"><img src="${esc(src)}" style="width:100%;border-radius:10px;display:block"></div>`; });
+  (f.tables || []).forEach(tb => {
+    h += `<div class="cnt">${tb.rows.length} سجل</div>` + (tb.rows.length ? tb.rows.map(r => `<div class="item" style="padding:10px 12px">${r.map((c, k) => c ? `<div class="dl" style="padding:5px 0"><span>${esc(tb.hs[k] || '')}</span><b><bdi>${esc(c)}</bdi></b></div>` : '').join('')}</div>`).join('') : '<div class="empty">مفيش سجلات</div>');
+  });
   const btns = [];
   f.items.forEach(it => {
     if (it.k === 'btn') { btns.push(it); return; }
@@ -764,7 +833,9 @@ function renderRF() {
       h += `<div class="item" style="padding:11px 12px;display:flex;align-items:center" onclick="rfChk('${it.id}',${!it.checked})"><span style="width:22px;height:22px;border-radius:7px;flex:none;margin-left:10px;display:flex;align-items:center;justify-content:center;background:${it.checked ? 'var(--ac)' : 'var(--card2)'};color:#04221B;font-weight:900">${it.checked ? '✓' : ''}</span><span>${esc(it.label)}</span></div>`;
     }
   });
-  const main = btns.filter(b => !CANCEL.test(b.text));
+  const main = btns.filter(b => !CANCEL.test(b.text) && b.text.length > 2);
+  const small = btns.filter(b => !CANCEL.test(b.text) && b.text.length <= 2);
+  if (small.length) h += `<div style="display:flex;justify-content:center;margin-top:10px">${small.map(b => `<button class="btn sm s" style="margin:0 6px;font-size:20px;min-width:70px" onclick="rfBtn('${b.id}')">${esc(b.text)}</button>`).join('')}</div>`;
   h += `<div style="margin-top:12px">${main.map(b => `<button class="btn ${/حذف|delete/i.test(b.text) ? '' : ''}" style="margin-bottom:8px;${/حذف|delete|ايقاف|إيقاف/i.test(b.text) ? 'background:var(--rd);color:#fff' : ''}" onclick="rfBtn('${b.id}')">${esc(b.text)}</button>`).join('')}
     <button class="btn s" onclick="rfBackTo()">إلغاء</button></div>`;
   if (!main.length && !f.items.some(i => i.k !== 'btn')) h += `<div class="cnt">مفيش فورم في الصفحة دي</div>`;
@@ -785,6 +856,8 @@ async function rfBtn(id) {
   const my = RF; const b = my.f.items.find(i => i.id === id); const text = b ? b.text : '';
   if (/حذف|delete/i.test(text) && !confirm('متأكد إنك عايز تحذف؟ مفيش رجوع.')) return;
   await pushInputs();
+  const gi = my.f.items.find(i => i.k === 'in' && /اسم المجموع/.test(i.label));
+  if (gi) my.groupName = (gi.value || '').trim();
   $('#view').insertAdjacentHTML('afterbegin', '<div class="load"><div class="spin"></div></div>');
   window.scrollTo(0, 0);
   const nv = navWait(12000);
@@ -797,6 +870,7 @@ async function rfBtn(id) {
     // the panel moved to another page: either back to a list (success) or the same form with errors
     const f = await run(E_form, null, 8000);
     if (f && f.kind === 'page' && f.errs.length && f.items.some(i => i.k !== 'btn')) { my.f = f; my.note = r.msg; return renderRF(); }
+    if (f && (/print|طباع/i.test(f.url + ' ' + f.title) || f.items.some(i => i.k === 'btn' && /اختر هذا التصميم|pdf/i.test(i.text)))) { my.url = f.url; my.title = 'طباعة الكروت'; my.f = f; my.note = r.msg || ''; return renderRF(); }
     return rfDone(r.msg || 'تم الحفظ ✅', r.err ? false : true);
   }
   const f = await run(E_form, null, 8000);
@@ -812,23 +886,43 @@ async function rfBtn(id) {
 }
 function rfDone(msg, ok) {
   const my = RF;
+  if (ok !== false && my && /\/(cards|chargings)\/create/.test(my.url || '')) {
+    const charge = /chargings/.test(my.url), g = my.groupName || '';
+    toast('تم توليد الكروت ✅ جاري فتح الطباعة…');
+    RF = null;
+    return printCards({path: charge ? '/smart_a/chargings' : '/smart_a/cards', search: g || undefined, groupName: g || undefined, title: g || 'الكروت الجديدة'});
+  }
   shell(my.title || 'تم', '', `<div class="empty" style="padding-top:70px"><div style="font-size:58px">${ok === false ? '⚠️' : '✅'}</div><h3 style="color:var(--tx)">${esc(msg || 'تم')}</h3><br><button class="btn sm" onclick="rfBackTo()">تمام</button></div>`);
 }
 // subscriber actions (the panel's «خيارات» window for one row)
 async function rowActions(i) {
-  const m = cur.rows[i], key = m.user || m.name, back = {key: cur.key, ci: cur.ci};
+  const m = cur.rows[i], back = {key: cur.key, ci: cur.ci};
+  const isUsers = cur.key === 'users' || (cur.key === '_x' && /users/.test(cur.path));
+  const key = isUsers ? (m.user || m.name) : '';
+  const rr = cur.d.rows[i] || {c: []};
+  const sig = rr.c.map(x => x.join(' ')).join(' ').replace(/\s+/g, ' ').trim().slice(0, 60);
   closeSheet();
   shell('إجراءات · ' + m.name, '', skel(4), `<button class="ib" onclick="listScreen('${back.key}',${back.ci})">✕</button>`);
-  let r = await run(E_rowMenu, {key, name: m.name}, 15000);
-  if (!r || !r.ok) {
+  let r = await run(E_rowMenu, {key, name: isUsers ? m.name : '', idx: i, sig}, 15000);
+  if ((!r || !r.ok) && isUsers) {
     try { await nav(S.users.chips[0][1]); await run(E_table); await run(E_search, key, 20000); r = await run(E_rowMenu, {key, name: m.name}, 15000); } catch (e) { if (e.message === 'login') return; }
   }
   if (!r || !r.ok) { shell('إجراءات', '', `<div class="empty">مقدرتش أفتح خيارات المشترك ده<br><br><button class="btn sm" onclick="listScreen('${back.key}',${back.ci})">رجوع</button></div>`); return; }
-  const ic = t => /تجديد/.test(t) ? '🔄' : /عرض/.test(t) ? '🏷️' : /رصيد/.test(t) ? '💵' : /مديون/.test(t) ? '🧾' : /تشغيل/.test(t) ? '▶️' : /ايقاف|إيقاف/.test(t) ? '⏸️' : /سجل/.test(t) ? '📜' : /كوت|جيج|استهلاك/.test(t) ? '📶' : /تاريخ/.test(t) ? '📅' : /نقل/.test(t) ? '🔀' : /حذف/.test(t) ? '🗑️' : /تعديل/.test(t) ? '✏️' : '•';
+  const ic = t => /طباع/.test(t) ? '🖨' : /اكسيل|تحميل/.test(t) ? '📥' : /تجديد/.test(t) ? '🔄' : /عرض/.test(t) ? '🏷️' : /رصيد/.test(t) ? '💵' : /مديون/.test(t) ? '🧾' : /تشغيل/.test(t) ? '▶️' : /ايقاف|إيقاف/.test(t) ? '⏸️' : /سجل/.test(t) ? '📜' : /كوت|جيج|استهلاك/.test(t) ? '📶' : /تاريخ/.test(t) ? '📅' : /نقل/.test(t) ? '🔀' : /حذف/.test(t) ? '🗑️' : /تعديل/.test(t) ? '✏️' : '•';
   const ret = () => listScreen(back.key, back.ci);
   window.__acts = {r, m, ret};
   shell(m.name, 'إجراءات المشترك', `<div class="more">${r.btns.filter(b => !CANCEL.test(b.text)).map(b => `<button onclick="actGo('${b.id}')" style="${/حذف/.test(b.text) ? 'border-color:var(--rd)' : ''}"><em>${ic(b.text)}</em>${esc(b.text)}</button>`).join('')}</div>`,
     `<button class="ib" onclick="listScreen('${back.key}',${back.ci})">✕</button>`);
+}
+async function quickAct(i, re, label) {
+  await rowActions(i);
+  const a = window.__acts; const b = a && a.r && a.r.btns.find(x => re.test(x.text));
+  if (b) actGo(b.id); else toast('مش لاقي «' + label + '» في اللوحة');
+}
+async function renewQuick(i) {
+  await rowActions(i);
+  const a = window.__acts; const b = a && a.r && a.r.btns.find(x => /تجديد/.test(x.text));
+  if (b) actGo(b.id); else toast('مش لاقي خيار التجديد');
 }
 async function actGo(id) {
   const a = window.__acts; const b = a.r.btns.find(x => x.id === id);
@@ -887,7 +981,7 @@ async function printCards(opts) {
   } catch (e) { if (e.message !== 'login') $('#view').innerHTML = `<div class="empty">مقدرتش أجيب الكروت<br><br><button class="btn sm" onclick="printCards(window.__pcOpts)">إعادة المحاولة</button></div>`; }
 }
 function printSetup() {
-  if (!document.getElementById('cardcss')) { const st0 = document.createElement('style'); st0.id = 'cardcss'; st0.textContent = CARD_CSS; document.head.appendChild(st0); }
+  let st0 = document.getElementById('cardcss'); if (!st0) { st0 = document.createElement('style'); st0.id = 'cardcss'; document.head.appendChild(st0); } st0.textContent = cardCss();
   const P = window.__pc, cards = P.cards;
   const st = [...new Set(cards.map(x => x.status).filter(Boolean))];
   const pref = k => Native.pref('pr_' + k);
@@ -906,6 +1000,9 @@ function printSetup() {
     <div class="sec">عدد الكروت في الصف</div>
     <div class="chips">${[3, 4, 5].map(n => `<button class="chip ${per === n ? 'on' : ''}" onclick="Native.setPref('pr_per','${n}');printSetup()">${n} في الصف (${n * (n === 3 ? 7 : n === 4 ? 9 : 11)} في الورقة)</button>`).join('')}</div>
     <div class="item" style="display:flex;align-items:center" onclick="Native.setPref('pr_pass','${pref('pass') === '0' ? '1' : '0'}');printSetup()"><span style="width:22px;height:22px;border-radius:7px;margin-left:10px;display:flex;align-items:center;justify-content:center;background:${pref('pass') === '0' ? 'var(--card2)' : 'var(--ac)'};color:#1A1405;font-weight:900">${pref('pass') === '0' ? '' : '✓'}</span>إظهار كلمة السر (لو موجودة)</div>
+    <div class="sec">التصميم</div>
+    <div class="chips" style="flex-wrap:wrap">${DESIGNS.map(x => `<button class="chip ${(pref('design') || 'classic') === x[0] ? 'on' : ''}" onclick="Native.setPref('pr_design','${x[0]}');printSetup()">${x[1]}</button>`).join('')}</div>
+    <div style="display:flex;margin:4px 0 10px">${COLORS.map(k => `<span onclick="Native.setPref('pr_color','${k}');printSetup()" style="width:32px;height:32px;border-radius:50%;margin-left:8px;background:${k};border:3px solid ${(pref('color') || '#1E3A8A') === k ? 'var(--ac2)' : 'transparent'}"></span>`).join('')}</div>
     <div class="sec">شكل الكارت</div>
     <div id="pprev" style="background:#fff;border-radius:12px;padding:10px">${cardHtml(sel[0] || {user: '12345678', price: '10 جنيه'}, net, foot, pref('pass') !== '0')}</div>
     <button class="btn" style="margin-top:14px" onclick="doPrintCards()" ${sel.length ? '' : 'disabled'}>🖨 طباعة / حفظ PDF (${sel.length})</button>`;
@@ -915,15 +1012,23 @@ function printOne(i) {
   const m = cur.rows[i], c = cardCols(cur.d.headers), row = cur.d.rows[i];
   const v = k => k >= 0 && row.c[k] ? row.c[k].join(' ').trim() : '';
   const net = Native.pref('pr_net') || 'M saeed.net', foot = Native.pref('pr_foot') || 'للتواصل 01123840671';
-  Native.printHtml(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}.g{width:60mm}${CARD_CSS}</style></head><body><div class="g">${cardHtml({user: v(c.user) || m.name, pass: v(c.pass), price: v(c.price) || v(c.offer)}, net, foot, Native.pref('pr_pass') !== '0')}</div></body></html>`, 'كارت');
+  Native.printHtml(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}.g{width:60mm}${cardCss()}</style></head><body><div class="g">${cardHtml({user: v(c.user) || m.name, pass: v(c.pass), price: v(c.price) || v(c.offer)}, net, foot, Native.pref('pr_pass') !== '0')}</div></body></html>`, 'كارت');
 }
 function togSt(s) { const P = window.__pc; const i = P.st.indexOf(s); if (i >= 0) P.st.splice(i, 1); else P.st.push(s); printSetup(); }
+const DESIGNS = [['classic', 'كلاسيك'], ['band', 'شريط ملون'], ['ticket', 'تذكرة'], ['bold', 'رقم كبير'], ['dark', 'غامق فخم']];
+const COLORS = ['#1E3A8A', '#0E7C6B', '#B91C1C', '#7C3AED', '#C2410C', '#111111', '#B8860B'];
 function cardHtml(c, net, foot, showPass) {
-  return `<div class="cd"><div class="nt">${esc(net)}</div>${c.price ? `<div class="pr">${esc(c.price)}</div>` : ''}<div class="us">${esc(c.user)}</div>${showPass && c.pass && c.pass !== c.user ? `<div class="pw">كلمة السر: ${esc(c.pass)}</div>` : ''}${foot ? `<div class="ft">${esc(foot)}</div>` : ''}</div>`;
+  const dz = Native.pref('pr_design') || 'classic';
+  return `<div class="cd d-${dz}"><div class="nt">${esc(net)}</div>${c.price ? `<div class="pr">${esc(c.price)}</div>` : ''}<div class="us">${esc(c.user)}</div>${showPass && c.pass && c.pass !== c.user ? `<div class="pw">كلمة السر: ${esc(c.pass)}</div>` : ''}${foot ? `<div class="ft">${esc(foot)}</div>` : ''}</div>`;
 }
+function cardCss() { const k = Native.pref('pr_color') || '#1E3A8A'; return CARD_CSS.replace(/KCOL/g, k); }
 const CARD_CSS = `.cd{border:1.5px dashed #444;border-radius:8px;padding:6px 4px;text-align:center;font-family:'Cairo','Noto Sans Arabic',sans-serif;color:#000;background:#fff;break-inside:avoid;page-break-inside:avoid}
 .cd .nt{font-weight:800;font-size:12px}.cd .pr{font-size:11px;color:#333;margin:1px 0}.cd .us{font-family:'Courier New',monospace;font-weight:900;font-size:17px;letter-spacing:1.5px;direction:ltr;margin:3px 0;border-top:1px solid #ccc;border-bottom:1px solid #ccc;padding:2px 0}
-.cd .pw{font-size:10.5px;direction:rtl}.cd .ft{font-size:9px;color:#444;margin-top:2px}`;
+.cd .pw{font-size:10.5px;direction:rtl}.cd .ft{font-size:9px;color:#444;margin-top:2px}
+.d-band{border:1.5px solid KCOL;padding:0 0 5px;overflow:hidden;border-style:solid}.d-band .nt{background:KCOL;color:#fff;padding:4px 2px;margin-bottom:3px}.d-band .us{border:0;color:KCOL}
+.d-ticket{border:2px solid KCOL;border-style:solid;border-radius:4px;position:relative;padding-right:14px}.d-ticket:before{content:"";position:absolute;right:6px;top:4px;bottom:4px;border-right:2px dotted KCOL}.d-ticket .nt{color:KCOL}.d-ticket .us{border:0;background:#f3f3f3;border-radius:4px}
+.d-bold{border:2.5px solid #000;border-style:solid;border-radius:10px}.d-bold .us{font-size:23px;border:0;letter-spacing:2px}.d-bold .nt{font-size:11px;color:KCOL}
+.d-dark{background:#111;color:#E8C468;border:1.5px solid #B8860B;border-style:solid;-webkit-print-color-adjust:exact;print-color-adjust:exact}.d-dark .pr,.d-dark .pw,.d-dark .ft{color:#ddd}.d-dark .us{color:#fff;border-color:#B8860B}`;
 function doPrintCards() {
   const P = window.__pc, st = [...new Set(P.cards.map(x => x.status).filter(Boolean))];
   const sel = P.cards.filter(x => !st.length || P.st.includes(x.status));
@@ -931,7 +1036,7 @@ function doPrintCards() {
   Native.setPref('pr_net', net); Native.setPref('pr_foot', foot);
   const per = +Native.pref('pr_per') || 4, showPass = Native.pref('pr_pass') !== '0';
   const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}body{margin:0}
-    .g{display:grid;grid-template-columns:repeat(${per},1fr);gap:3mm}${CARD_CSS}</style></head><body><div class="g">${sel.map(c => cardHtml(c, net, foot, showPass)).join('')}</div></body></html>`;
+    .g{display:grid;grid-template-columns:repeat(${per},1fr);gap:3mm}${cardCss()}</style></head><body><div class="g">${sel.map(c => cardHtml(c, net, foot, showPass)).join('')}</div></body></html>`;
   Native.printHtml(html, 'كروت ' + (P.title || net));
 }
 
