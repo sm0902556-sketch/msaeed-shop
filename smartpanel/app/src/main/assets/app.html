@@ -35,7 +35,7 @@ button{font-family:inherit}
 .qa button em{font-style:normal;font-size:20px;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--card2)}
 .chips{display:flex;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
-.chip{margin-left:8px;white-space:nowrap;border:1px solid var(--line);background:var(--card);color:var(--mu);border-radius:999px;padding:7px 14px;font-size:13px}
+.chip{margin:0 0 8px 8px;white-space:nowrap;border:1px solid var(--line);background:var(--card);color:var(--mu);border-radius:999px;padding:7px 14px;font-size:13px}
 .chip.on{background:var(--ac);color:#04221B;border-color:var(--ac);font-weight:700}
 .search{display:flex;margin-bottom:10px}
 .search input{margin-left:8px;flex:1;background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:14px;padding:11px 14px;font-size:14px;font-family:inherit;outline:none}
@@ -421,7 +421,7 @@ async function home() {
         <button onclick="panel('/smart_a/users/create')"><em>➕</em>مشترك جديد</button>
         <button onclick="panel('/smart_a/cards/create')"><em>🎫</em>توليد كروت</button>
         <button onclick="go('dist')"><em>🤝</em>الموزعين</button>
-        <button onclick="go('invoices')"><em>🧾</em>الفواتير</button></div>
+        <button onclick="bulk(0)"><em>💬</em>رسائل واتساب</button></div>
       <div class="sec">تفاصيل الحساب</div><div class="grid">${tiles || '<div class="empty">مفيش بيانات</div>'}</div>`, `<button class="ib" onclick="home()">⟳</button>`);
   } catch (e) { if (e.message !== 'login' && tab === 'home') errorView(home); }
 }
@@ -512,8 +512,8 @@ App.panelClosed = () => { if (cur && tab !== 'home' && tab !== 'more' && tab !==
 
 function more() {
   tab = 'more'; cur = null;
-  const it = [['dist', '🤝', 'الموزعين'], ['offers', '🏷️', 'العروض'], ['invoices', '🧾', 'الفواتير'], ['stats', '📊', 'الإحصائيات'], ['charge', '💳', 'كروت الشحن'], ['servers', '🖥️', 'السيرفرات'], ['ugroups', '👪', 'المجموعات'], ['updates', '🆕', 'آخر التحديثات']];
-  shell('المزيد', me.acc ? 'كود الحساب ' + me.acc : '', `<div class="more">${it.map(x => `<button onclick="listScreen('${x[0]}',0)"><em>${x[1]}</em>${x[2]}</button>`).join('')}
+  const it = [['bulk', '💬', 'رسائل واتساب'], ['dist', '🤝', 'الموزعين'], ['offers', '🏷️', 'العروض'], ['invoices', '🧾', 'الفواتير'], ['stats', '📊', 'الإحصائيات'], ['charge', '💳', 'كروت الشحن'], ['servers', '🖥️', 'السيرفرات'], ['ugroups', '👪', 'المجموعات'], ['updates', '🆕', 'آخر التحديثات']];
+  shell('المزيد', me.acc ? 'كود الحساب ' + me.acc : '', `<div class="more">${it.map(x => `<button onclick="${x[0] === 'bulk' ? 'bulk(0)' : `listScreen('${x[0]}',0)`}"><em>${x[1]}</em>${x[2]}</button>`).join('')}
     <button onclick="panel('/smart_a/chart/home')"><em>🌐</em>اللوحة كاملة</button>
     <button onclick="panel('/smart_a/settings')"><em>⚙️</em>إعدادات اللوحة</button>
     <button onclick="panel('/smart_a/profile')"><em>👤</em>الملف الشخصي</button></div>
@@ -537,6 +537,186 @@ App.back = () => {
   return false;
 };
 
+// ---------------- bulk WhatsApp ----------------
+function usedPct(m) {
+  if (!m.usage || m.usage.length < 2) return null;
+  const u = sizeGB(m.usage[0]), t = m.usage.slice(1).join(' ').split('+').map(sizeGB).reduce((x, y) => (x || 0) + (y || 0), 0);
+  return u != null && t ? u / t * 100 : null;
+}
+const ACT = '/smart_a/users?filter_status=filterWithActive';
+// [label, panel list, filter, once-per-cycle key]
+const AUD = [
+  ['🛠️ صيانة', '/smart_a/users?filter_status=filterWithActive', null, null],
+  ['⏰ قرب ينتهي (3 أيام)', ACT, m => { const t0 = today(), lim = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10); return /^\d{4}-\d\d-\d\d$/.test(m.exp) && m.exp >= t0 && m.exp <= lim; }, 'exp'],
+  ['📊 استهلك 50%', ACT, m => { const p = usedPct(m); return p != null && p >= 50 && p < 75; }, 'u50'],
+  ['📈 استهلك 75%', ACT, m => { const p = usedPct(m); return p != null && p >= 75 && p < 100; }, 'u75'],
+  ['🔴 الباقة خلصت', '/smart_a/users?filter_status=filterWithQutaExpired', null, 'q0'],
+  ['❌ الاشتراك انتهى', '/smart_a/users?filter_status=filterWithTimeExpired', null, 'x0'],
+  ['💰 المديونين', '/smart_a/users?filter_status=FilterWithDebts', null, null],
+  ['👥 الكل', '/smart_a/users?filter_status=filterWithALL', null, null]
+];
+function dayCount(add) {
+  const d = today(); let c = Native.pref('wa_day') === d ? (+Native.pref('wa_cnt') || 0) : 0;
+  if (add) { c += add; Native.setPref('wa_day', d); Native.setPref('wa_cnt', String(c)); }
+  return c;
+}
+const DAY_LIMIT = 40;
+const TPL = [
+  '{تحية} {الاسم} 👋\nبنبلغك إن هيكون فيه صيانة في الشبكة يوم ... من الساعة ... للساعة ...\nممكن النت يفصل شوية خلال الوقت ده. آسفين على الإزعاج 🙏',
+  '{تحية} {الاسم} 👋\nاشتراكك ({العرض}) هينتهي يوم {الانتهاء}.\nجدد بدري عشان النت ميقفش 🌐',
+  '{تحية} {الاسم} 👋\nاستهلكت نص باقتك تقريباً ({الاستهلاك}).\nحبينا نطمنك ونفكرك تتابع استهلاكك 🌐',
+  '{تحية} {الاسم} 👋\nاستهلكت حوالي 75% من باقتك ({الاستهلاك}).\nلو محتاج باقة إضافية كلمنا 🌐',
+  '{تحية} {الاسم} 👋\nالباقة بتاعتك ({العرض}) خلصت.\nتقدر تجدد أو تزود باقة إضافية، كلمنا 🌐',
+  '{تحية} {الاسم} 👋\nاشتراكك ({العرض}) انتهى يوم {الانتهاء}.\nكلمنا عشان نجددلك 🌐',
+  '{تحية} {الاسم} 👋\nفيه مديونية عليك بقيمة {الديون}.\nياريت تتواصل معانا للسداد. شكراً 🙏',
+  '{تحية} {الاسم} 👋\n'
+];
+const VARS = ['تحية', 'الاسم', 'العرض', 'الانتهاء', 'الاستهلاك', 'الديون', 'اسم_المستخدم'];
+let B = null; // bulk state
+
+const GREET = ['أهلاً', 'أهلاً بيك', 'مساء الخير', 'إزيك يا', 'السلام عليكم يا', 'أهلاً وسهلاً'];
+function fillTpl(t, m) {
+  const map = {'تحية': GREET[Math.abs([...(m.name || 'x')].reduce((a, c) => a + c.charCodeAt(0), 0)) % GREET.length], 'الاسم': m.name, 'العرض': m.offer, 'الانتهاء': m.exp, 'الاستهلاك': (m.usage || []).join(' من '), 'الديون': m.debt, 'اسم_المستخدم': m.user};
+  return t.replace(/\{([^}]+)\}/g, (a, k) => map[k] != null && map[k] !== '' ? map[k] : '');
+}
+function phoneOf(m) {
+  const cand = [m.phone, m.user].concat(m.fields.map(f => f[1]));
+  for (const c of cand) { const x = (c || '').replace(/[\s-]/g, ''); if (/^(\+?20|0)?1[0125]\d{8}$/.test(x)) return x; }
+  return '';
+}
+function bulk(ai) {
+  tab = 'more'; cur = null;
+  ai = ai || 0;
+  const saved = Native.pref('tpl2_' + ai);
+  B = {ai, list: [], i: 0};
+  shell('رسائل واتساب', 'ابعت رسالة لعملائك', `
+    <div class="sec">مين يوصله الرسالة؟</div>
+    <div class="chips" style="flex-wrap:wrap">${AUD.map((a, i) => `<button class="chip ${i === ai ? 'on' : ''}" onclick="bulk(${i})">${esc(a[0])}</button>`).join('')}</div>
+    <div class="sec">نص الرسالة</div>
+    <textarea id="tpl" rows="6" style="width:100%;background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:14px;padding:12px;font-family:inherit;font-size:14px;outline:none">${esc(saved || TPL[ai])}</textarea>
+    <div class="chips" style="margin-top:8px">${VARS.map(v => `<button class="chip" onclick="insVar('${v}')">+ {${v}}</button>`).join('')}</div>
+    <div class="cnt">الكلام اللي بين { } بيتغير لكل عميل لوحده</div>
+    <div class="sec">واتساب</div>
+    <div class="chips"><button class="chip ${Native.pref('wapkg') !== 'com.whatsapp.w4b' ? 'on' : ''}" onclick="setWa('com.whatsapp')">واتساب العادي</button><button class="chip ${Native.pref('wapkg') === 'com.whatsapp.w4b' ? 'on' : ''}" onclick="setWa('com.whatsapp.w4b')">واتساب بيزنس</button></div>
+    <div class="item" style="font-size:12.5px;color:var(--mu);line-height:1.8;margin-top:12px">🛡️ <b style="color:var(--tx)">عشان رقمك ميتحظرش:</b><br>
+      • كل رسالة بتبعتها إنت بإيدك من واتساب، والتطبيق بيستنى ما بين كل رسالة والتانية<br>
+      • الرسالة بتتغير لكل عميل (اسمه وعرضه وتحية مختلفة)<br>
+      • متبعتش أكتر من ${DAY_LIMIT} رسالة في اليوم، وقسّم الباقي على كذا يوم<br>
+      • متحطش روابط في الرسالة، وخلي العملاء يسجلوا رقمك عندهم<br>
+      النهارده اتبعت: <b style="color:var(--tx)">${dayCount()}</b></div>
+    <button class="btn" style="margin-top:10px" onclick="bulkPrepare()">تجهيز قايمة العملاء</button>
+    <div id="bl" style="margin-top:12px"></div>`);
+}
+function insVar(v) { const t = $('#tpl'); const p = t.selectionStart || t.value.length; t.value = t.value.slice(0, p) + '{' + v + '}' + t.value.slice(p); t.focus(); }
+function setWa(p) { Native.setPref('wapkg', p); bulk(B ? B.ai : 0); }
+async function loadAll(path, prog) {
+  await nav(path);
+  let d = await run(E_table, null, 30000);
+  if (!d) throw new Error('x');
+  let rows = d.rows.map(r => rowModel(d, r)), pages = 1;
+  while (d.next && pages < 40) {
+    prog && prog(rows.length);
+    const r = await run(E_next, null, 20000);
+    if (!r || !r.ok) break;
+    d = await run(E_table);
+    if (!d) break;
+    rows = rows.concat(d.rows.map(x => rowModel(d, x)));
+    pages++;
+  }
+  return rows;
+}
+async function bulkPrepare() {
+  const my = B; const a = AUD[my.ai];
+  const tpl = $('#tpl').value.trim();
+  if (!tpl) return toast('اكتب نص الرسالة');
+  Native.setPref('tpl2_' + my.ai, tpl);
+  my.tpl = tpl;
+  const L = $('#bl'); L.innerHTML = '<div class="cnt" id="bp">جاري جلب العملاء…</div>' + skel(3);
+  try {
+    let rows = await loadAll(a[1], n => { const e = $('#bp'); if (e) e.textContent = 'جاري جلب العملاء… ' + n; });
+    if (B !== my) return;
+    if (a[2]) rows = rows.filter(a[2]);
+    const seen = new Set(); let noPhone = 0;
+    my.list = [];
+    rows.forEach(m => {
+      const ph = phoneOf(m); if (!ph) { noPhone++; return; } if (seen.has(ph)) return; seen.add(ph);
+      const key = a[3] ? sentKey(a[3], ph, m) : '';
+      const before = key && sentLog()[key];
+      my.list.push({m, ph, on: !before, before, key, done: false});
+    });
+    renderBulkList(noPhone);
+  } catch (e) { if (e.message !== 'login') L.innerHTML = '<div class="empty">مقدرتش أجيب العملاء، جرب تاني</div>'; }
+}
+function sentLog() { try { return JSON.parse(Native.pref('wa_log') || '{}'); } catch (e) { return {}; } }
+function sentKey(k, ph, m) { return k + '|' + ph + '|' + (m.exp || ''); } // one alert per subscription cycle
+function markSent(key) {
+  if (!key) return;
+  const l = sentLog(); l[key] = today();
+  const ks = Object.keys(l); if (ks.length > 3000) ks.slice(0, ks.length - 3000).forEach(k => delete l[k]);
+  Native.setPref('wa_log', JSON.stringify(l));
+}
+function renderBulkList(noPhone) {
+  const my = B, L = $('#bl');
+  if (noPhone !== undefined) setTimeout(() => L.scrollIntoView({behavior: 'smooth'}), 50);
+  if (!my.list.length) { L.innerHTML = `<div class="empty">مفيش عملاء ليهم أرقام موبايل في القايمة دي${noPhone ? '<br>(' + noPhone + ' عميل من غير رقم)' : ''}</div>`; return; }
+  const on = my.list.filter(x => x.on).length;
+  L.innerHTML = `<div class="cnt">${my.list.length} عميل ليهم رقم${noPhone ? ' · ' + noPhone + ' من غير رقم' : ''} · متحدد ${on}</div>
+    <div class="chips"><button class="chip" onclick="bulkAll(true)">تحديد الكل</button><button class="chip" onclick="bulkAll(false)">إلغاء الكل</button></div>
+    ${my.list.map((x, i) => `<div class="item" onclick="bulkToggle(${i})" style="display:flex;align-items:center">
+      <span style="width:24px;height:24px;border-radius:8px;flex:none;margin-left:10px;display:flex;align-items:center;justify-content:center;background:${x.on ? 'var(--ac)' : 'var(--card2)'};color:#04221B;font-weight:900">${x.on ? '✓' : ''}</span>
+      <div style="flex:1;overflow:hidden"><div class="n">${esc(x.m.name)}</div><div class="kv"><span><b><bdi>${esc(x.ph)}</bdi></b></span>${x.m.exp ? `<span>الانتهاء <b><bdi>${esc(x.m.exp)}</bdi></b></span>` : ''}${usedPct(x.m) != null ? `<span>الاستهلاك <b>${usedPct(x.m).toFixed(0)}%</b></span>` : ''}${x.before ? `<span class="tag">اتبعتله يوم ${esc(x.before)}</span>` : ''}</div></div></div>`).join('')}
+    <div style="position:sticky;bottom:80px;padding-top:6px"><button class="btn" onclick="bulkStart()">ابدأ الإرسال (${on})</button></div>`;
+}
+function bulkToggle(i) { B.list[i].on = !B.list[i].on; renderBulkList(); }
+function bulkAll(v) { B.list.forEach(x => x.on = v); renderBulkList(); }
+function bulkStart() {
+  B.q = B.list.filter(x => x.on); B.i = 0; B.sent = 0; B.coolUntil = 0;
+  if (!B.q.length) return toast('اختار عميل واحد على الأقل');
+  const left = DAY_LIMIT - dayCount();
+  if (B.q.length > left && !confirm(`عشان رقمك يبقى في أمان، الأفضل متبعتش أكتر من ${DAY_LIMIT} رسالة في اليوم.\nفاضلك النهارده ${Math.max(0, left)}.\nهبعت لأول ${Math.max(0, left)} بس؟ (لو دوست إلغاء هيكمل على الكل)`)) {} else if (B.q.length > left) B.q = B.q.slice(0, Math.max(0, left));
+  if (!B.q.length) return toast('وصلت للحد الآمن النهارده، كمل بكرة');
+  bulkStep();
+}
+function bulkStep() {
+  const my = B; if (!my || !my.q) return;
+  if (my.i >= my.q.length) {
+    my.q = null;
+    shell('رسائل واتساب', '', `<div class="empty" style="padding-top:80px"><div style="font-size:54px">✅</div><h2>خلصت</h2>اتبعت ${my.sent} رسالة من ${my.list.filter(x => x.on).length}<br><br><button class="btn sm" onclick="bulk(${my.ai})">رجوع</button></div>`);
+    return;
+  }
+  const x = my.q[my.i], msg = fillTpl(my.tpl, x.m);
+  shell('رسائل واتساب', `${my.i + 1} من ${my.q.length}`, `
+    <div class="bar" style="margin:4px 0 14px"><i style="width:${(my.i / my.q.length * 100).toFixed(1)}%"></i></div>
+    <div class="item"><div class="h"><div class="n">${esc(x.m.name)}</div>${x.m.type ? `<span class="badge ${x.m.type}">${x.m.type}</span>` : ''}</div>
+      <div class="kv"><span>الرقم <b><bdi>${esc(x.ph)}</bdi></b></span></div>
+      <div style="white-space:pre-wrap;background:var(--bg2);border-radius:12px;padding:12px;margin-top:10px;font-size:14px;line-height:1.7">${esc(msg)}</div></div>
+    ${dayCount() >= DAY_LIMIT ? `<div class="err" style="display:block">⚠️ بعت ${dayCount()} رسالة النهارده. الأمان إنك توقف وتكمل بكرة.</div>` : ''}
+    <button class="btn" id="sendB" style="margin-top:6px;font-size:17px;padding:16px" onclick="bulkSend()">💬 ابعت على واتساب</button>
+    <div style="display:flex;margin-top:10px"><button class="btn s" style="margin-left:8px" onclick="bulkSkip()">تخطي</button><button class="btn s" onclick="bulkStop()">إيقاف</button></div>
+    <div class="cnt" style="margin-top:12px;text-align:center">هيفتحلك واتساب والرسالة مكتوبة، دوس إرسال وارجع للتطبيق وهينقلك للي بعده لوحده</div>`);
+  coolTick();
+}
+function coolTick() {
+  const b = $('#sendB'); if (!b || !B) return;
+  const left = Math.ceil((B.coolUntil - Date.now()) / 1000);
+  if (left > 0) { b.disabled = true; b.style.opacity = .5; b.textContent = `⏳ استنى ${left} ثانية (حماية من الحظر)`; setTimeout(coolTick, 500); }
+  else { b.disabled = false; b.style.opacity = 1; b.textContent = '💬 ابعت على واتساب'; }
+}
+function bulkSend() {
+  const x = B.q[B.i];
+  B.waiting = true;
+  Native.waSend(x.ph, fillTpl(B.tpl, x.m), Native.pref('wapkg') || 'com.whatsapp');
+}
+function bulkSkip() { B.i++; bulkStep(); }
+function bulkStop() { if (!confirm('توقف الإرسال؟')) return; B.q = null; bulk(B.ai); }
+App.resumed = () => {
+  if (B && B.q && B.waiting) {
+    B.waiting = false; B.q[B.i].done = true; markSent(B.q[B.i].key); B.sent++; B.i++; dayCount(1);
+    B.coolUntil = Date.now() + (12 + Math.floor(Math.random() * 14)) * 1000; // 12–25 s between messages
+    setTimeout(bulkStep, 250);
+  }
+};
+
 // ---------------- start ----------------
 (async function start() {
   const auto = Native.extra('autologin');
@@ -548,6 +728,7 @@ App.back = () => {
   if (!Native.pref('u')) return showLogin();
   const sc = Native.extra('screen');
   if (sc === 'more') return go('more');
+  if (sc === 'bulk') { bulk(+Native.extra('aud') || 0); if (Native.extra('then') === 'prep') setTimeout(bulkPrepare, 300); if (Native.extra('then') === 'start') setTimeout(async () => { await bulkPrepare(); bulkStart(); }, 300); return; }
   if (sc && S[sc]) { tab = sc; return listScreen(sc, 0); }
   home();
 })();

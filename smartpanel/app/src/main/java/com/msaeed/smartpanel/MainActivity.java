@@ -285,6 +285,20 @@ public class MainActivity extends Activity {
             if (n.startsWith("0")) n = "2" + n;
             openExternal("https://wa.me/" + n + (text == null || text.isEmpty() ? "" : "?text=" + Uri.encode(text)));
         }
+        @JavascriptInterface public boolean hasApp(String pkg) {
+            try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public void waSend(String num, String text, String pkg) {
+            String n = num.replaceAll("[^0-9]", "");
+            if (n.startsWith("0")) n = "2" + n;
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=" + n + "&text=" + Uri.encode(text)));
+            if (pkg != null && !pkg.isEmpty()) i.setPackage(pkg);
+            final Intent fi = i;
+            h.post(() -> {
+                try { startActivity(fi); }
+                catch (Exception e) { fi.setPackage(null); try { startActivity(fi); } catch (Exception e2) { Toast.makeText(MainActivity.this, "واتساب مش متسطب", Toast.LENGTH_SHORT).show(); } }
+            });
+        }
         @JavascriptInterface public void share(String text) {
             h.post(() -> {
                 Intent i = new Intent(Intent.ACTION_SEND);
@@ -478,6 +492,12 @@ public class MainActivity extends Activity {
         if (popup != null) { if (popup.canGoBack()) popup.goBack(); else closePopup(); return; }
         if (panelShown) { if (eng.canGoBack()) eng.goBack(); else hidePanel(); return; }
         ui.evaluateJavascript("App.back()", v -> { if (!"true".equals(v)) finish(); });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (ui != null) toUi("App.resumed&&App.resumed()");
     }
 
     @Override
