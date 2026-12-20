@@ -175,6 +175,15 @@ html[data-ui=modern] footer{padding-bottom:96px}
   header{padding:16px 8px 6px}
   .card{padding:20px}
 }
+/* شاشات الكمبيوتر العريضة — يملا الشاشة وكروت على عمودين (شكل لوحة) */
+@media(min-width:1100px){
+  main{max-width:1320px;padding:22px 26px 112px}
+  html[data-ui=modern] nav{max-width:1320px}
+  html[data-ui=modern] #t-scan{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+  html[data-ui=modern] #t-scan>.hero{grid-column:1 / -1}
+  html[data-ui=modern] #t-scan>#scanRes{grid-column:1 / -1}
+}
+@media(min-width:1700px){ main{max-width:1600px} html[data-ui=modern] nav{max-width:1600px} }
 </style>
 </head>
 <body>
