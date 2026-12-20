@@ -1127,7 +1127,7 @@ App.resumed = () => {
   const sc = Native.extra('screen');
   if (sc === 'more') return go('more');
   if (sc === 'bulk') { bulk(+Native.extra('aud') || 0); if (Native.extra('then') === 'prep') setTimeout(bulkPrepare, 300); if (Native.extra('then') === 'start') setTimeout(async () => { await bulkPrepare(); bulkStart(); }, 300); return; }
-  if (sc === 'print') return printCards({path: '/smart_a/cards', title: 'كل الكروت'});
+  if (sc === 'print') return printCards({path: '/smart_a/cards', title: 'كل الكروت'}).then(() => { if (Native.extra('then') === 'go') doPrintCards(); });
   if (sc === 'form') return rfOpen({url: Native.extra('url') || '/smart_a/cards/create', title: 'توليد كروت', ret: home});
   if (sc && S[sc]) { tab = sc; return listScreen(sc, 0); }
   home();
