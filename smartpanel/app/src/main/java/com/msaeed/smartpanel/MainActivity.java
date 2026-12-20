@@ -78,11 +78,11 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("sp", MODE_PRIVATE);
         startIntent = getIntent();
-        getWindow().setStatusBarColor(Color.parseColor("#0B1220"));
-        getWindow().setNavigationBarColor(Color.parseColor("#0B1220"));
+        getWindow().setStatusBarColor(Color.parseColor("#0A0A0B"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0A0A0B"));
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#0B1220"));
+        root.setBackgroundColor(Color.parseColor("#0A0A0B"));
 
         // ---- engine (bottom layer) ----
         engBox = new LinearLayout(this);
@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
         engBox.setBackgroundColor(Color.WHITE);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Color.parseColor("#0B1220"));
+        bar.setBackgroundColor(Color.parseColor("#0A0A0B"));
         bar.setPadding(dp(4), dp(2), dp(8), dp(2));
         Button back = flatBtn("✕ رجوع للتطبيق");
         back.setOnClickListener(v -> hidePanel());
@@ -123,7 +123,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setTextZoom(100);
-        ui.setBackgroundColor(Color.parseColor("#0B1220"));
+        ui.setBackgroundColor(Color.parseColor("#0A0A0B"));
         ui.addJavascriptInterface(new NativeBridge(), "Native");
         ui.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -329,7 +329,7 @@ public class MainActivity extends Activity {
         popup = new WebView(this);
         setupEngine(popup);
         LinearLayout top = new LinearLayout(this);
-        top.setBackgroundColor(Color.parseColor("#0B1220"));
+        top.setBackgroundColor(Color.parseColor("#0A0A0B"));
         Button c = flatBtn("✕ قفل");
         c.setOnClickListener(v -> closePopup());
         Button p = flatBtn("🖨 طباعة / PDF");

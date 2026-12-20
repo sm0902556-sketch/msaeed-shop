@@ -1,0 +1,9 @@
+<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>Smart Radius</title><style>.modal{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:#fff}.modal.show{display:block}.swal2-popup{display:none;position:fixed;top:30%;left:10%;right:10%;background:#fff}</style></head><body><div class="card-title">اضافة مجموعة كروت</div>
+<form id="f" onsubmit="event.preventDefault();var q=document.getElementById('qty');if(!q.value){document.getElementById('qe').style.display='block';return}location.href='generic.html?ok=1'">
+<div class="form-group"><label for="srv">اسم السيرفر</label><select id="srv" name="server"><option value="1">شبكه M saeed.net</option></select></div>
+<div class="form-group"><label for="cat">فئة الكروت</label><select id="cat" name="cat" onchange="document.getElementById('extra').style.display=this.value?'block':'none'"><option value="">اختر فئة الكروت</option><option value="5">500 ميجا / 2 يوم / 5.00 جنيه</option><option value="10">1500 ميجا / 4 يوم / 10.00 جنيه</option><option value="20">3 جيجا / 5 يوم / 20.00 جنيه</option></select></div>
+<div class="form-group"><label for="gn">اسم المجموعه</label><input id="gn" name="group" placeholder="اكتب اسم المجموعه"></div>
+<div class="form-group"><label for="qty">الكمية / عدد الكروت</label><input id="qty" type="number" name="qty"><div class="invalid-feedback" id="qe" style="display:none">الكمية مطلوبة</div></div>
+<div class="form-group"><label for="len">طول السيريال</label><select id="len"><option>7</option><option selected>8</option><option>10</option></select></div>
+<div id="extra" style="display:none" class="form-group"><label for="pre">بادئه للكروت</label><input id="pre" placeholder="اكتب بادئه للكروت"></div>
+<button type="submit">حفظ</button> <a class="btn" href="generic.html">تراجع</a></form></body></html>
