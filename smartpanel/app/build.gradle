@@ -1,0 +1,27 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.msaeed.smartpanel'
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.msaeed.smartpanel"
+        minSdk 21
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+        versionName "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+    }
+    signingConfigs {
+        debug {
+            if (file('release.jks').exists()) {
+                storeFile file('release.jks')
+                storePassword 'elekhwa2026'
+                keyAlias 'elekhwa'
+                keyPassword 'elekhwa2026'
+            }
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'androidx.core:core:1.12.0'
+}
