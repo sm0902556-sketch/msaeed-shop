@@ -1,6 +1,8 @@
 name: Test SmartPanel on emulator
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -40,6 +42,12 @@ jobs:
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"\|content-desc="[^"]*"' | grep -v '=""' | head -60
             echo SHOT1_B64_START; base64 -w0 shot1.png; echo; echo SHOT1_B64_END
             echo SHOT2_B64_START; base64 -w0 shot2_menu.png; echo; echo SHOT2_B64_END
+      - name: Push screenshots to test-shots branch
+        if: always()
+        run: |
+          mkdir out && cp *.png *.txt out/ 2>/dev/null || true
+          cd out && git init -q && git checkout -q -b test-shots && git add . && git -c user.name=ci -c user.email=ci@x commit -qm shots
+          git push -f https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }} test-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
