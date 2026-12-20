@@ -95,6 +95,7 @@ button{font-family:inherit}
 #dr a.on{color:var(--ac2);background:linear-gradient(90deg,transparent,rgba(212,175,55,.12));border-right:3px solid var(--ac)}
 #dr .gp{color:var(--mu);font-size:11.5px;padding:14px 18px 4px;letter-spacing:.5px}
 .mb{width:40px;height:40px;border-radius:12px;border:1px solid rgba(212,175,55,.35);background:var(--card);color:var(--ac2);font-size:19px;display:flex;align-items:center;justify-content:center;margin-left:10px}
+#pprev .cd{max-width:200px;margin:0 auto}
 </style>
 </head>
 <body>
@@ -144,6 +145,7 @@ function full(path) {
   if (/chart\/home/.test(path)) return d + 'home.html';
   if (/online/.test(path)) return d + 'online.html';
   if (/\/users(\?|$)/.test(path)) return d + 'users.html';
+  if (/\/(cards|chargings)(\?|$)/.test(path)) return d + 'cards.html';
   return d + 'generic.html';
 }
 const isLogin = u => !u || u === 'ERR' || /\/login(\.html)?($|\?|#)/.test(u);
@@ -474,7 +476,7 @@ async function listScreen(key, ci, keepQuery) {
   const my = cur;
   const chipsH = sec.chips.length > 1 ? `<div class="chips">${sec.chips.map((c, i) => `<button class="chip ${i === ci ? 'on' : ''}" onclick="listScreen('${key}',${i})">${esc(c[0])}</button>`).join('')}</div>` : '';
   shell(sec.t, '', chipsH + `<div class="search"><input id="q" placeholder="ابحث بالاسم أو الرقم أو الماك…" oninput="filterRows()"><button class="ib" onclick="serverSearch()" title="بحث في اللوحة">🔎</button></div><div id="list">${skel(6)}</div>`,
-    `<button class="ib" onclick="panel('${esc(chip[1])}')" title="افتح في اللوحة">⧉</button><button class="ib" onclick="listScreen('${key}',${ci})">⟳</button>`);
+    `${(key === 'cards' || key === 'charge') && !/groups|categories|outlets/.test(chip[1]) ? `<button class="ib" onclick="printCards({path:'${esc(chip[1])}',title:'${esc(chip[0])}'})" title="طباعة الكروت">🖨</button>` : ''}<button class="ib" onclick="panel('${esc(chip[1])}')" title="افتح في اللوحة">⧉</button><button class="ib" onclick="listScreen('${key}',${ci})">⟳</button>`);
   if (sec.add) $('#app').insertAdjacentHTML('beforeend', `<button class="fab" onclick="rfOpen({url:'${sec.add}',ret:()=>listScreen('${key}',${ci})})">+</button>`);
   try {
     await nav(chip[1]);
@@ -529,6 +531,8 @@ function openRow(i) {
   if (m.phone) h += `<button class="btn sm" onclick="Native.dial('${m.phone}')">📞 اتصال</button><button class="btn sm s" onclick="Native.whatsapp('${m.phone}','')">💬 واتساب</button>`;
   if (m.phone && m.exp) h += `<button class="btn sm s" style="grid-column:span 2" onclick="remind(${i})">⏰ تذكير بالتجديد على واتساب</button>`;
   const seen = new Set();
+  if ((cur.key === 'cards' || cur.key === 'charge') && /groups/.test(cur.path)) h += `<button class="btn sm" style="grid-column:span 2" onclick="printCards({path:'${cur.key === 'charge' ? '/smart_a/chargings' : '/smart_a/cards'}',search:'${esc(m.name)}',groupName:'${esc(m.name)}',title:'${esc(m.name)}'})">🖨 طباعة كروت المجموعة دي</button>`;
+  if ((cur.key === 'cards' || cur.key === 'charge') && !/groups|categories|outlets/.test(cur.path)) h += `<button class="btn sm s" style="grid-column:span 2" onclick="printOne(${i})">🖨 طباعة الكارت ده</button>`;
   if (cur.key === 'users' || (cur.key === '_x' && /users/.test(cur.path))) h += `<button class="btn sm" style="grid-column:span 2" onclick="rowActions(${i})">⚙️ إجراءات (تجديد، عرض، رصيد، إيقاف…)</button>`;
   m.links.forEach(l => { if (seen.has(l.h) || /^https?:\/\/(10\.|192\.168\.)/.test(l.h)) return; seen.add(l.h); h += `<button class="btn sm s" style="grid-column:span 2" onclick="rfOpen({url:'${esc(l.h)}',title:'${esc(l.t || 'تعديل')}',ret:()=>listScreen(cur.key,cur.ci)})">✏️ ${esc(l.t || 'فتح')}</button>`; });
   h += `<button class="btn sm s" style="grid-column:span 2" onclick="shareRow(${i})">مشاركة البيانات</button></div>`;
@@ -836,6 +840,101 @@ async function actGo(id) {
   if (RF === my) rfRefresh();
 }
 
+// ---------------- card printing (built by the app, printed with Android print / Save as PDF) ----------------
+function cardCols(h) {
+  const f = re => h.findIndex(x => re.test(x));
+  return {
+    user: f(/اسم المستخدم|اليوزر|يوزر|الكود|السيريال|رقم الكارت|الكارت|username/i),
+    pass: f(/كلمة|باسورد|المرور|password/i),
+    price: f(/السعر|القيمة|الفئة|السعر|price/i),
+    group: f(/المجموع/),
+    status: f(/الحالة|الحاله|حالة الكارت|^مستخدم|الاستخدام/),
+    offer: f(/العرض|الباقة|الباقه/)
+  };
+}
+async function collectAll(prog) {
+  let d = await run(E_table, null, 30000); if (!d) return null;
+  const all = {headers: d.headers, rows: d.rows.slice()};
+  let pages = 1;
+  while (d.next && pages < 60) {
+    prog && prog(all.rows.length);
+    const r = await run(E_next, null, 20000); if (!r || !r.ok) break;
+    d = await run(E_table); if (!d) break;
+    all.rows = all.rows.concat(d.rows); pages++;
+  }
+  return all;
+}
+async function printCards(opts) {
+  // opts: {path, search, groupName, title}
+  const ret = cur ? (k => () => listScreen(k.key, k.ci))({key: cur.key, ci: cur.ci}) : home;
+  closeSheet();
+  tab = 'cards';
+  window.__pcRet = ret; window.__pcOpts = opts;
+  shell('طباعة الكروت', opts.title || '', `<div class="cnt" id="pp">جاري جلب الكروت…</div>${skel(4)}`, `<button class="ib" onclick="window.__pcRet()">✕</button>`);
+  try {
+    await nav(opts.path || '/smart_a/cards');
+    if (opts.search) await run(E_search, opts.search, 20000);
+    const all = await collectAll(n => { const e = $('#pp'); if (e) e.textContent = 'جاري جلب الكروت… ' + n; });
+    if (!all) throw new Error('x');
+    const c = cardCols(all.headers);
+    let cards = all.rows.map(r => {
+      const v = i => i >= 0 && r.c[i] ? r.c[i].join(' ').trim() : '';
+      return {user: v(c.user), pass: v(c.pass), price: v(c.price) || v(c.offer), group: v(c.group), status: v(c.status)};
+    }).filter(x => x.user);
+    if (opts.groupName && c.group >= 0) cards = cards.filter(x => x.group === opts.groupName);
+    window.__pc = {cards, c, ret, title: opts.title || ''};
+    printSetup();
+  } catch (e) { if (e.message !== 'login') $('#view').innerHTML = `<div class="empty">مقدرتش أجيب الكروت<br><br><button class="btn sm" onclick="printCards(window.__pcOpts)">إعادة المحاولة</button></div>`; }
+}
+function printSetup() {
+  if (!document.getElementById('cardcss')) { const st0 = document.createElement('style'); st0.id = 'cardcss'; st0.textContent = CARD_CSS; document.head.appendChild(st0); }
+  const P = window.__pc, cards = P.cards;
+  const st = [...new Set(cards.map(x => x.status).filter(Boolean))];
+  const pref = k => Native.pref('pr_' + k);
+  const net = pref('net') || 'M saeed.net';
+  const foot = pref('foot') || 'للتواصل 01123840671';
+  const per = +pref('per') || 4;
+  P.st = P.st || st.filter(s => !/مستخدم|منته|used/i.test(s) || /غير/.test(s));
+  if (!P.st.length) P.st = st.slice();
+  const sel = cards.filter(x => !st.length || P.st.includes(x.status));
+  $('#view').innerHTML = `
+    <div class="item"><div class="h"><div class="n">${cards.length} كارت${P.title ? ' · ' + esc(P.title) : ''}</div></div>
+      <div class="kv"><span>هيتطبع <b id="pcount">${sel.length}</b> كارت</span></div></div>
+    ${st.length > 1 ? `<div class="sec">حالة الكروت</div><div class="chips" style="flex-wrap:wrap">${st.map(s => `<button class="chip ${P.st.includes(s) ? 'on' : ''}" onclick="togSt('${esc(s)}')">${esc(s)} (${cards.filter(x => x.status === s).length})</button>`).join('')}</div>` : ''}
+    <div class="fld"><label>اسم الشبكة على الكارت</label><input id="pnet" value="${esc(net)}"></div>
+    <div class="fld"><label>سطر تحت الكارت</label><input id="pfoot" value="${esc(foot)}"></div>
+    <div class="sec">عدد الكروت في الصف</div>
+    <div class="chips">${[3, 4, 5].map(n => `<button class="chip ${per === n ? 'on' : ''}" onclick="Native.setPref('pr_per','${n}');printSetup()">${n} في الصف (${n * (n === 3 ? 7 : n === 4 ? 9 : 11)} في الورقة)</button>`).join('')}</div>
+    <div class="item" style="display:flex;align-items:center" onclick="Native.setPref('pr_pass','${pref('pass') === '0' ? '1' : '0'}');printSetup()"><span style="width:22px;height:22px;border-radius:7px;margin-left:10px;display:flex;align-items:center;justify-content:center;background:${pref('pass') === '0' ? 'var(--card2)' : 'var(--ac)'};color:#1A1405;font-weight:900">${pref('pass') === '0' ? '' : '✓'}</span>إظهار كلمة السر (لو موجودة)</div>
+    <div class="sec">شكل الكارت</div>
+    <div id="pprev" style="background:#fff;border-radius:12px;padding:10px">${cardHtml(sel[0] || {user: '12345678', price: '10 جنيه'}, net, foot, pref('pass') !== '0')}</div>
+    <button class="btn" style="margin-top:14px" onclick="doPrintCards()" ${sel.length ? '' : 'disabled'}>🖨 طباعة / حفظ PDF (${sel.length})</button>`;
+  ['pnet', 'pfoot'].forEach(id => $('#' + id).oninput = () => { const s0 = cards.filter(x => !st.length || P.st.includes(x.status))[0]; $('#pprev').innerHTML = cardHtml(s0 || {user: '12345678'}, $('#pnet').value, $('#pfoot').value, pref('pass') !== '0'); });
+}
+function printOne(i) {
+  const m = cur.rows[i], c = cardCols(cur.d.headers), row = cur.d.rows[i];
+  const v = k => k >= 0 && row.c[k] ? row.c[k].join(' ').trim() : '';
+  const net = Native.pref('pr_net') || 'M saeed.net', foot = Native.pref('pr_foot') || 'للتواصل 01123840671';
+  Native.printHtml(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}.g{width:60mm}${CARD_CSS}</style></head><body><div class="g">${cardHtml({user: v(c.user) || m.name, pass: v(c.pass), price: v(c.price) || v(c.offer)}, net, foot, Native.pref('pr_pass') !== '0')}</div></body></html>`, 'كارت');
+}
+function togSt(s) { const P = window.__pc; const i = P.st.indexOf(s); if (i >= 0) P.st.splice(i, 1); else P.st.push(s); printSetup(); }
+function cardHtml(c, net, foot, showPass) {
+  return `<div class="cd"><div class="nt">${esc(net)}</div>${c.price ? `<div class="pr">${esc(c.price)}</div>` : ''}<div class="us">${esc(c.user)}</div>${showPass && c.pass && c.pass !== c.user ? `<div class="pw">كلمة السر: ${esc(c.pass)}</div>` : ''}${foot ? `<div class="ft">${esc(foot)}</div>` : ''}</div>`;
+}
+const CARD_CSS = `.cd{border:1.5px dashed #444;border-radius:8px;padding:6px 4px;text-align:center;font-family:'Cairo','Noto Sans Arabic',sans-serif;color:#000;background:#fff;break-inside:avoid;page-break-inside:avoid}
+.cd .nt{font-weight:800;font-size:12px}.cd .pr{font-size:11px;color:#333;margin:1px 0}.cd .us{font-family:'Courier New',monospace;font-weight:900;font-size:17px;letter-spacing:1.5px;direction:ltr;margin:3px 0;border-top:1px solid #ccc;border-bottom:1px solid #ccc;padding:2px 0}
+.cd .pw{font-size:10.5px;direction:rtl}.cd .ft{font-size:9px;color:#444;margin-top:2px}`;
+function doPrintCards() {
+  const P = window.__pc, st = [...new Set(P.cards.map(x => x.status).filter(Boolean))];
+  const sel = P.cards.filter(x => !st.length || P.st.includes(x.status));
+  const net = $('#pnet').value.trim(), foot = $('#pfoot').value.trim();
+  Native.setPref('pr_net', net); Native.setPref('pr_foot', foot);
+  const per = +Native.pref('pr_per') || 4, showPass = Native.pref('pr_pass') !== '0';
+  const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm}body{margin:0}
+    .g{display:grid;grid-template-columns:repeat(${per},1fr);gap:3mm}${CARD_CSS}</style></head><body><div class="g">${sel.map(c => cardHtml(c, net, foot, showPass)).join('')}</div></body></html>`;
+  Native.printHtml(html, 'كروت ' + (P.title || net));
+}
+
 // ---------------- bulk WhatsApp ----------------
 function usedPct(m) {
   if (!m.usage || m.usage.length < 2) return null;
@@ -1028,6 +1127,7 @@ App.resumed = () => {
   const sc = Native.extra('screen');
   if (sc === 'more') return go('more');
   if (sc === 'bulk') { bulk(+Native.extra('aud') || 0); if (Native.extra('then') === 'prep') setTimeout(bulkPrepare, 300); if (Native.extra('then') === 'start') setTimeout(async () => { await bulkPrepare(); bulkStart(); }, 300); return; }
+  if (sc === 'print') return printCards({path: '/smart_a/cards', title: 'كل الكروت'});
   if (sc === 'form') return rfOpen({url: Native.extra('url') || '/smart_a/cards/create', title: 'توليد كروت', ret: home});
   if (sc && S[sc]) { tab = sc; return listScreen(sc, 0); }
   home();

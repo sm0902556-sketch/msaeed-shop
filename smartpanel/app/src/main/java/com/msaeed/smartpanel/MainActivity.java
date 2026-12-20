@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     static final String PRINT_HOOK = "(function(){if(!window.__msp){window.__msp=1;window.print=function(){try{AndroidPrint.print();}catch(e){}};}})();";
     static final int REQ_FILE = 11;
 
-    WebView ui, eng, popup;
+    WebView ui, eng, popup, printKeep;
     LinearLayout engBox, popupBox;
     TextView engTitle;
     SharedPreferences prefs;
@@ -251,6 +251,23 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void expect(String id) { h.post(() -> pendingLoad = id); }
         @JavascriptInterface public void run(String id, String js) {
             h.post(() -> eng.evaluateJavascript(js, null));
+        }
+        @JavascriptInterface public void printHtml(String html, String name) {
+            h.post(() -> {
+                final WebView pw = new WebView(MainActivity.this);
+                pw.getSettings().setJavaScriptEnabled(false);
+                pw.setWebViewClient(new WebViewClient() {
+                    @Override public void onPageFinished(WebView v, String url) {
+                        try {
+                            PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                            String jn = (name == null || name.isEmpty() ? "كروت" : name) + "-" + System.currentTimeMillis();
+                            pm.print(jn, v.createPrintDocumentAdapter(jn), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+                        } catch (Exception e) { Toast.makeText(MainActivity.this, "الطباعة مش متاحة", Toast.LENGTH_SHORT).show(); }
+                    }
+                });
+                printKeep = pw;
+                pw.loadDataWithBaseURL("file:///android_asset/", html, "text/html", "UTF-8", null);
+            });
         }
         @JavascriptInterface public void showPanel(String url) {
             h.post(() -> {
