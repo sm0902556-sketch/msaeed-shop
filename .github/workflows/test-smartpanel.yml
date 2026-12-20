@@ -27,7 +27,7 @@ jobs:
             adb shell uiautomator dump /sdcard/ui1.xml >/dev/null 2>&1; echo UI1; adb shell cat /sdcard/ui1.xml | grep -o 'text="[^"]*"' | grep -v '=""' | head -40
             adb exec-out screencap -p > shot1.png
             adb shell pidof com.msaeed.smartpanel && echo APP_ALIVE || echo APP_DEAD
-            adb shell input tap 75 1820
+            adb shell input tap 37 598
             sleep 3
             adb exec-out screencap -p > shot2_menu.png
             adb shell input keyevent 4
