@@ -448,26 +448,23 @@ async function scan(ranges, fast) {
   const prev = cfg.aps.filter(ip => ranges.includes(rangeOf(ip)));
   const targets = [...new Set([...(await discover(ranges, fast)), ...prev])].sort(ipSort);
   cfg.aps = [...new Set([...cfg.aps, ...prev])].sort(ipSort); save();
-  // نقسم الأجهزة: اللي الـ SSH مفتوح فيه بالـ SSH، واللي مقفول نبص لبورت الويب
-  progress = { busy: true, text: 'بفرز الأجهزة (SSH / ويب)', done: 0, total: targets.length };
-  const ports = sshPorts();
-  const pr = await pool(targets, 128, ip => probeSsh(ip, ports, 2000));
-  const sshTargets = [], rest = [];
-  targets.forEach((ip, i) => { if (pr[i]) { ipPort[ip] = pr[i]; sshTargets.push(ip); } else rest.push(ip); });
-  // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل فنتجاهله (مش فشل)
-  let webTargets = [];
-  if (rest.length) { const wp = await pool(rest, 128, ip => probe(ip, webPort(), 2000)); rest.forEach((ip, i) => { if (wp[i]) webTargets.push(ip); }); }
-  const unreach = rest.length - webTargets.length;
-  progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: sshTargets.length };
-  const res = await pool(sshTargets, 40, ip => sshRun(ip, SCAN_CMD, null, 12000));
-  // الأجهزة اللي اتأخرت في الرد (timeout) غالباً من الزحمة لما بنفحص رينجات كتير — نعيد المحاولة عليها مرة واحدة بهدوء
+  // نفحص كل الأجهزة بالـ SSH مع «الجسر» مفعّل (زي الأوامر) — نوصل للأكسسات اللي مالهاش جيت-واي (على سبنت تاني). توازي قليل عشان نتجنّب حماية connection-flood في المايكروتك
+  progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: targets.length };
+  const res = await pool(targets, 20, ip => sshRun(ip, SCAN_CMD, null, 12000, true));
+  // الأجهزة اللي اتأخرت في الرد (timeout) — نعيد المحاولة عليها مرة واحدة بهدوء (مش المرفوض/الباسورد)
   const slow = res.map((r, i) => i).filter(i => !res[i].ok && !/الباسورد/.test(res[i].err || '') && /في الوقت|timeout|ETIMEDOUT|not established|handshake|مارجعش رد/i.test(res[i].err || ''));
   if (slow.length) {
     progress = { busy: true, text: 'بعيد المحاولة مع الأجهزة اللي اتأخرت', done: 0, total: slow.length };
-    const again = await pool(slow, 20, i => sshRun(sshTargets[i], SCAN_CMD, null, 12000));
+    const again = await pool(slow, 14, i => sshRun(targets[i], SCAN_CMD, null, 12000, true));
     slow.forEach((i, k) => { if (again[k]) res[i] = again[k]; });
   }
   const aps = res.map(parseAP);
+  const okIps = new Set(aps.filter(a => a.ok).map(a => a.ip));
+  // الأجهزة اللي الـ SSH فشل معاها (حتى بالجسر): نجرّبها بالويب (ubus) لو بورت الويب مفتوح
+  const sshFailed = targets.filter(ip => !okIps.has(ip));
+  let webTargets = [];
+  if (sshFailed.length) { const wp = await pool(sshFailed, 64, ip => probe(ip, webPort(), 3000)); sshFailed.forEach((ip, i) => { if (wp[i]) webTargets.push(ip); }); }
+  const unreach = sshFailed.length - webTargets.length;
   // فحص الأجهزة المقفول فيها SSH عن طريق الويب
   let webOk = 0;
   if (webTargets.length) {
