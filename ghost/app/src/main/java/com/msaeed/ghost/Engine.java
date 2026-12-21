@@ -528,13 +528,13 @@ public class Engine {
         progress("بيلف على كل الرينج", ips.size());
         // لفّتين بس (مش 3) عشان الوقت — ونكتشف بورت SSH وندخل بيه في نفس الوقت
         List<Integer> ports = sshPorts();
-        List<String> found = probeSshAll(ips, ports, 128, 2000);
+        List<String> found = probeSshAll(ips, ports, 64, 3000);
         Set<String> got = new HashSet<>(found);
         List<String> rest = new ArrayList<>();
         for (String ip : ips) if (!got.contains(ip)) rest.add(ip);
         if (!rest.isEmpty()) {
             progress("بحث تاني للأجهزة الأبطأ (لقيت " + found.size() + ")", rest.size());
-            found.addAll(probeSshAll(rest, ports, 128, 4000));
+            found.addAll(probeSshAll(rest, ports, 32, 6000));
         }
         // كمان: الأجهزة اللي الـ SSH مقفول فيها بس الويب مفتوح — نلاقيها بنفسنا عشان نوصلها بالويب (من غير ما نعتمد على المايكروتك)
         Set<String> gotAll = new HashSet<>(found);
@@ -542,7 +542,7 @@ public class Engine {
         for (String ip : ips) if (!gotAll.contains(ip)) noSsh.add(ip);
         if (!noSsh.isEmpty()) {
             progress("بدوّر على أجهزة الويب (SSH مقفول)", noSsh.size());
-            found.addAll(probeAll(noSsh, webPort(), 128, 2000));
+            found.addAll(probeAll(noSsh, webPort(), 64, 3000));
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);
@@ -667,12 +667,20 @@ public class Engine {
         }
         // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نبص لبورت الويب
         progress("بفرز الأجهزة (SSH / ويب)", targets.size());
-        List<String> sshTargets = probeSshAll(targets, sshPorts(), 128, 2000);
+        // بروب أهدى وأدق (توازي أقل + مهلة أطول) زي «شيل السكريبت» — عشان الفون ميعتبرش أكسس شغّال إنه «مقفول» بالغلط
+        List<String> sshTargets = probeSshAll(targets, sshPorts(), 48, 3500);
         Set<String> sshSet = new HashSet<>(sshTargets);
+        // إعادة محاولة هادية جداً للي فشل أول مرة (ممكن يكون بطيء مش مقفول)
+        List<String> miss1 = new ArrayList<>();
+        for (String ip : targets) if (!sshSet.contains(ip)) miss1.add(ip);
+        if (!miss1.isEmpty()) {
+            progress("إعادة فرز للأجهزة البطيئة", miss1.size());
+            for (String ip : probeSshAll(miss1, sshPorts(), 24, 6000)) if (sshSet.add(ip)) sshTargets.add(ip);
+        }
         List<String> rest = new ArrayList<>();
         for (String ip : targets) if (!sshSet.contains(ip)) rest.add(ip);
         // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل من الفون فنتجاهله (مش فشل)
-        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 128, 2000);
+        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 48, 3500);
         int unreach = rest.size() - webTargets.size();
         progress("بفحص الأكسسات", sshTargets.size());
         List<Res> res = pool(sshTargets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
