@@ -203,7 +203,7 @@ public class Engine {
                 case "scan": return scan(ranges, b.optBoolean("fast")).toString();
                 case "kick": return new JSONObject().put("results", kick(b.optJSONArray("items"))).toString();
                 case "client_diag": return clientDiag(b.optString("q")).toString();
-                case "mt_fix": return mtFix(b.optString("mac"), b.optJSONArray("ips")).toString();
+                case "mt_fix": return new JSONObject().put("error", "البرنامج مبقاش بيمسح حاجة من المايكروتك — قراية بس").toString();
                 case "install": return new JSONObject().put("results", install(ranges, b.optBoolean("remove"))).toString();
                 case "scan_v6": return new JSONObject().put("results", scanV6(ranges)).toString();
                 case "port_scan": return new JSONObject().put("results", portScan(ranges, b.optJSONArray("ports"))).toString();
@@ -868,26 +868,6 @@ public class Engine {
         }
         o.put("aps", found).put("apsFailed", fail);
         return o;
-    }
-
-    private JSONObject mtFix(String mac, JSONArray ipsA) throws Exception {
-        JSONArray log = new JSONArray();
-        if (mac == null || !MAC.matcher(mac).matches()) return new JSONObject().put("error", "ماك غلط");
-        String M = mac.toUpperCase();
-        progress("بنضّف العميل من المايكروتك", 1);
-        try (Ros r = mtOpen()) {
-            String[][] menus = {{"/ip/hotspot/active", "خرّجته من الهوتسبوت (Active)", "0"}, {"/ip/hotspot/host", "مسحت الـ Host", "0"},
-                                {"/ip/hotspot/cookie", "مسحت الكوكي", "0"}, {"/ip/dhcp-server/lease", "مسحت الـ DHCP Lease", "1"}, {"/ip/arp", "مسحت الـ ARP", "1"}};
-            for (String[] m : menus) {
-                for (Map<String, String> x : q(r, m[0], "mac-address=" + M)) {
-                    if ("1".equals(m[2]) && !"true".equals(x.get("dynamic"))) { log.put("• سبت " + m[0].substring(4) + " الثابت " + x.getOrDefault("address", "") + " زي ما هو"); continue; }
-                    try { r.run(m[0] + "/remove", "=.id=" + x.get(".id")); log.put("✓ " + m[1] + " " + x.getOrDefault("address", x.getOrDefault("user", ""))); }
-                    catch (Exception e) { log.put("✗ " + m[1] + ": " + e.getMessage()); }
-                }
-            }
-        }
-        if (log.length() == 0) log.put("مفيش حاجة كانت محتاجة تتمسح على المايكروتك.");
-        return new JSONObject().put("log", log);
     }
 
     static void addClient(JSONArray a, Map<String, String[]> m) throws Exception {

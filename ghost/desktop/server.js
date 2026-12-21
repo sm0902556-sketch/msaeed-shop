@@ -727,21 +727,6 @@ true`;
   }
   return o;
 }
-async function mtFix(mac) {
-  if (!/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac || '')) return { error: 'ماك غلط' };
-  const M = mac.toUpperCase(), log = [];
-  progress = { busy: true, text: 'بنضّف العميل من المايكروتك', done: 0, total: 1 };
-  const r = await mtOpen();
-  try {
-    for (const [m, t, dynOnly] of [['/ip/hotspot/active', 'خرّجته من الهوتسبوت (Active)', 0], ['/ip/hotspot/host', 'مسحت الـ Host', 0], ['/ip/hotspot/cookie', 'مسحت الكوكي', 0], ['/ip/dhcp-server/lease', 'مسحت الـ DHCP Lease', 1], ['/ip/arp', 'مسحت الـ ARP', 1]])
-      for (const x of await rq(r, m, 'mac-address=' + M)) {
-        if (dynOnly && x.dynamic !== 'true') { log.push(`• سبت ${m.slice(4)} الثابت ${x.address || ''} زي ما هو`); continue; }
-        try { await r.run(m + '/remove', '=.id=' + x['.id']); log.push(`✓ ${t} ${x.address || x.user || ''}`); } catch (e) { log.push(`✗ ${t}: ${e.message}`); }
-      }
-  } finally { r.close(); }
-  if (!log.length) log.push('مفيش حاجة كانت محتاجة تتمسح على المايكروتك.');
-  return { log };
-}
 
 // ---------- اختبار أكسس خطوة بخطوة ----------
 function banner(ip, port) {
@@ -917,7 +902,7 @@ const server = http.createServer(async (req, res) => {
     case '/api/scan': return guard(res, () => scan(ranges, !!b.fast));
     case '/api/kick': return guard(res, async () => ({ results: await kick(b.items) }));
     case '/api/client_diag': return guard(res, () => clientDiag(b.q));
-    case '/api/mt_fix': return guard(res, () => mtFix(b.mac));
+    case '/api/mt_fix': return guard(res, async () => ({ error: 'البرنامج مبقاش بيمسح حاجة من المايكروتك — قراية بس' }));
     case '/api/install': return guard(res, async () => ({ results: await install(ranges, !!b.remove) }));
     case '/api/scan_v6': return guard(res, async () => ({ results: await scanV6(ranges) }));
     case '/api/port_scan': return guard(res, async () => ({ results: await portScan(ranges, b.ports) }));

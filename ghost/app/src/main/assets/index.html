@@ -859,24 +859,21 @@ function renderCD(){const j=CD,box=$('cdRes');
     for(const x of X){F.push(['bad','تعارض IP: العنوان <b class="ltr">'+esc(x.address)+'</b> مستخدم كمان من جهاز تاني <span class="ltr">'+esc(x['mac-address'])+'</span> ('+esc(x._src)+')']);needMt=true}
     if(H.length>1){F.push(['warn','متسجل '+H.length+' مرة في Hotspot Hosts — التكرار بيعلّقه']);needMt=true}
     for(const h of H){if(lip.length&&!lip.includes(h.address)){F.push(['bad','الهوتسبوت فاكره بعنوان قديم <b class="ltr">'+esc(h.address)+'</b> غير اللي واخده من الـ DHCP — من أشهر أسباب «متصل ومفيش نت»']);needMt=true}
-      if(h.authorized!=='true'&&h.bypassed!=='true'){F.push(['warn','متوصل بالهوتسبوت بس مش مسجل دخول. لو صفحة الدخول مش بتفتحله، لازم الـ Host بتاعه يتمسح']);needMt=true}}
+      if(h.authorized!=='true'&&h.bypassed!=='true'){F.push(['warn','متوصل بالهوتسبوت بس مش مسجل دخول. لو صفحة الدخول مش بتفتحله، امسح الـ Host بتاعه بإيدك من المايكروتك']);needMt=true}}
     for(const a of A)F.push(['ok','مسجل دخول بالكارت <b class="ltr">'+esc(a.user)+'</b>'+(a.address?' — IP <b class="ltr">'+esc(a.address)+'</b>':'')+(a.uptime?' من '+esc(a.uptime):'')]);
     if(C.length)F.push(['info','عليه '+C.length+' كوكي محفوظة — ممكن تدخّله أوتوماتيك بكارت قديم أو خلصان']);
     if(!H.length&&L.length)F.push(['info','مش ظاهر في Hotspot Hosts — يعني الهوتسبوت مش شايفه أصلاً، فصفحة الدخول مش هتظهرله']),needMt=true;}
   const plan=[];if(stale.length)plan.push('فصله من الأكسس المعلّق عليه ('+stale.map(x=>x.ip).join(' , ')+')');
-  if(j.mtOn&&mt.ok&&needMt)plan.push('تنظيفه من المايكروتك (Host والكوكي والـ Lease الديناميك)، وبعدها يفصل الواي فاي ويوصل تاني');
   let h=`<div style="margin-top:10px;color:var(--gold2)">الماك: <b class="ltr">${esc(j.mac)}</b></div>`+F.map(f=>`<div class="diag ${f[0]}">${f[0]==='bad'?'⛔':f[0]==='warn'?'⚠️':f[0]==='ok'?'✅':'ℹ️'} ${f[1]}</div>`).join('');
   h+=`<div style="margin-top:10px;color:var(--gold2)">الحل المقترح:</div>`+(plan.length?plan.map(p=>`<div class="diag info">🛠️ ${esc(p)}</div>`).join('')+`<button class="btn big" id="cdFix" onclick="cdFix()">نفّذ الحل</button>`
-     :`<div class="diag info">مفيش مشكلة واضحة على الأكسسات${j.mtOn?' ولا المايكروتك':''}. خلي العميل يفصل الواي فاي ويوصل تاني${j.mtOn&&mt.ok?'، ولو لسه، جرّب «تنظيف من المايكروتك»':''}.</div>`);
-  h+=`<div class="row" style="margin-top:8px">${stale.length?`<button class="btn ghost" style="padding:8px;font-size:13px" onclick="cdKick(this)">✂️ فصل من الأكسس المعلّق</button>`:''}${j.mtOn&&mt.ok?`<button class="btn ghost" style="padding:8px;font-size:13px" onclick="cdMt(this)">🧹 تنظيف من المايكروتك</button>`:''}</div><div id="cdLog" style="margin-top:8px"></div>`;
+     :`<div class="diag info">مفيش مشكلة واضحة على الأكسسات${j.mtOn?' ولا المايكروتك':''}. خلي العميل يفصل الواي فاي ويوصل تاني.</div>`);
+  h+=`<div class="row" style="margin-top:8px">${stale.length?`<button class="btn ghost" style="padding:8px;font-size:13px" onclick="cdKick(this)">✂️ فصل من الأكسس المعلّق</button>`:''}</div><div id="cdLog" style="margin-top:8px"></div>`;
   box.innerHTML=h;CD._stale=stale;CD._needMt=needMt}
 async function cdKick(btn){const it=CD._stale.map(x=>({ip:x.ip,iface:x.iface,mac:CD.mac}));if(!it.length)return;if(btn)btn.disabled=true;
   const r=await api('kick',{items:it});const n=r.error?0:r.results.filter(x=>x.ok).length;
   $('cdLog').insertAdjacentHTML('beforeend',`<div class="diag ${n?'ok':'bad'}">${n?'✅ اتفصل من '+n+' أكسس معلّق':'⛔ '+esc(r.error||'الفصل فشل')}</div>`)}
-async function cdMt(btn){if(btn)btn.disabled=true;const r=await api('mt_fix',{mac:CD.mac});
-  $('cdLog').insertAdjacentHTML('beforeend',r.error?`<div class="diag bad">⛔ ${esc(r.error)}</div>`:r.log.map(l=>`<div class="diag ${l[0]==='✗'?'bad':'ok'}">${esc(l)}</div>`).join('')+'<div class="diag info">خلي العميل يقفل الواي فاي ويفتحه تاني، وصفحة الدخول هتظهرله.</div>')}
 async function cdFix(){if(!confirm('هنفّذ الحل على العميل '+CD.mac+'. أكمل؟'))return;$('cdFix').disabled=true;
-  if(CD._stale.length)await cdKick();if(CD.mtOn&&CD.mt.ok&&CD._needMt)await cdMt();$('cdFix').textContent='✅ اتنفّذ';}
+  if(CD._stale.length)await cdKick();$('cdFix').textContent='✅ اتنفّذ';}
 function themeUI(){let t='gold',m='dark';try{t=localStorage.getItem('theme')||t;m=localStorage.getItem('mode')||m}catch(e){}
   $('thmBox').innerHTML=Object.entries(THEMES).map(([k,v])=>`<span class="thm ${k===t?'on':''}" onclick="setTheme('${k}')"><i style="background:${v[1]}"></i>${v[0]}</span>`).join('');
   document.querySelectorAll('.thm[data-m]').forEach(e=>e.classList.toggle('on',e.dataset.m===m));
