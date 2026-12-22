@@ -528,13 +528,13 @@ public class Engine {
         progress("بيلف على كل الرينج", ips.size());
         // لفّتين بس (مش 3) عشان الوقت — ونكتشف بورت SSH وندخل بيه في نفس الوقت
         List<Integer> ports = sshPorts();
-        List<String> found = probeSshAll(ips, ports, 64, 3000);
+        List<String> found = probeSshAll(ips, ports, 128, 2000);
         Set<String> got = new HashSet<>(found);
         List<String> rest = new ArrayList<>();
         for (String ip : ips) if (!got.contains(ip)) rest.add(ip);
         if (!rest.isEmpty()) {
             progress("بحث تاني للأجهزة الأبطأ (لقيت " + found.size() + ")", rest.size());
-            found.addAll(probeSshAll(rest, ports, 32, 6000));
+            found.addAll(probeSshAll(rest, ports, 128, 4000));
         }
         // كمان: الأجهزة اللي الـ SSH مقفول فيها بس الويب مفتوح — نلاقيها بنفسنا عشان نوصلها بالويب (من غير ما نعتمد على المايكروتك)
         Set<String> gotAll = new HashSet<>(found);
@@ -542,7 +542,7 @@ public class Engine {
         for (String ip : ips) if (!gotAll.contains(ip)) noSsh.add(ip);
         if (!noSsh.isEmpty()) {
             progress("بدوّر على أجهزة الويب (SSH مقفول)", noSsh.size());
-            found.addAll(probeAll(noSsh, webPort(), 64, 3000));
+            found.addAll(probeAll(noSsh, webPort(), 128, 2000));
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(found);
         merged.addAll(mt);
@@ -665,11 +665,19 @@ public class Engine {
             all.addAll(prev); List<String> l = new ArrayList<>(all); Collections.sort(l, Engine::ipCmp);
             cfg.put("aps", new JSONArray(l)); save();
         }
-        // نفحص كل الأجهزة المكتشفة بالـ SSH مع تفعيل «الجسر» (زي الأوامر) — عشان نوصل للأكسسات اللي مالهاش جيت-واي (على سبنت تاني)
-        progress("بفحص الأكسسات", targets.size());
-        final List<String> tg2 = targets;
-        List<Res> res = pool(targets, 20, ip -> ssh(ip, SCAN_CMD, null, 12000, true));
-        // الأجهزة اللي اتأخرت في الرد (timeout) — نعيد المحاولة عليها مرة واحدة بهدوء (مش المرفوض/الباسورد)
+        // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نبص لبورت الويب
+        progress("بفرز الأجهزة (SSH / ويب)", targets.size());
+        List<String> sshTargets = probeSshAll(targets, sshPorts(), 128, 2000);
+        Set<String> sshSet = new HashSet<>(sshTargets);
+        List<String> rest = new ArrayList<>();
+        for (String ip : targets) if (!sshSet.contains(ip)) rest.add(ip);
+        // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل من الفون فنتجاهله (مش فشل)
+        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 128, 2000);
+        int unreach = rest.size() - webTargets.size();
+        progress("بفحص الأكسسات", sshTargets.size());
+        List<Res> res = pool(sshTargets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));
+        // الأجهزة اللي اتأخرت في الرد (timeout) غالباً من الزحمة — نعيد المحاولة عليها مرة واحدة بهدوء
+        final List<String> tg2 = sshTargets;
         List<Integer> slow = new ArrayList<>();
         for (int i = 0; i < res.size(); i++) {
             Res x = res.get(i);
@@ -679,27 +687,21 @@ public class Engine {
         }
         if (!slow.isEmpty()) {
             progress("بعيد المحاولة مع الأجهزة اللي اتأخرت", slow.size());
-            List<Res> again = pool(slow, 14, i -> ssh(tg2.get(i), SCAN_CMD, null, 12000, true));
+            List<Res> again = pool(slow, 20, i -> ssh(tg2.get(i), SCAN_CMD, null, 12000));
             for (int k = 0; k < slow.size(); k++) if (again.get(k) != null) res.set(slow.get(k), again.get(k));
         }
         List<AP> ok = new ArrayList<>();
         JSONArray failed = new JSONArray(), apList = new JSONArray();
         int installed = 0;
-        Set<String> okSet = new HashSet<>();
-        for (int i = 0; i < targets.size(); i++) {
+        for (int i = 0; i < sshTargets.size(); i++) {
             Res r = res.get(i);
-            if (r == null) { r = new Res(); r.ip = targets.get(i); r.err = "error"; }
+            if (r == null) { r = new Res(); r.ip = sshTargets.get(i); r.err = "error"; }
             AP ap = parse(r);
             if (!ap.ok) { failed.put(new JSONObject().put("ip", ap.ip).put("err", ap.err).put("raw", r.raw)); continue; }
-            ok.add(ap); okSet.add(ap.ip);
+            ok.add(ap);
             if (ap.installed) installed++;
             apList.put(new JSONObject().put("ip", ap.ip).put("host", ap.host).put("n", ap.st.size()).put("installed", ap.installed).put("running", ap.running).put("gver", ap.gver).put("up", ap.up).put("load", ap.load).put("memA", ap.memA).put("memT", ap.memT).put("hapd", ap.hapd).put("derr", ap.derr).put("wifi", ap.wifi));
         }
-        // الأجهزة اللي الـ SSH فشل معاها (حتى بالجسر): نجرّبها بالويب (ubus) لو بورت الويب مفتوح
-        List<String> sshFailed = new ArrayList<>();
-        for (String ip : targets) if (!okSet.contains(ip)) sshFailed.add(ip);
-        List<String> webTargets = sshFailed.isEmpty() ? new ArrayList<>() : probeAll(sshFailed, webPort(), 64, 3000);
-        int unreach = sshFailed.size() - webTargets.size();
         // ---- فحص الأجهزة اللي الـ SSH مقفول فيها عن طريق الويب (ubus) ----
         int webOk = 0;
         if (!webTargets.isEmpty()) {
