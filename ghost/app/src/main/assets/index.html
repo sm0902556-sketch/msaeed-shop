@@ -667,6 +667,9 @@ function renderScan(){
     <button class="btn big red" id="rbAllBtn" onclick="rebootAll()">🔁 ريستارت لكل الرينج (${j.aps.length} أكسس)</button><div id="rbAllLog" style="margin-top:8px"></div></div>`;
   $('scanRes').innerHTML=h;
 }
+async function poolRun(items,limit,fn){const res=new Array(items.length);let i=0;
+  const worker=async()=>{while(i<items.length){const idx=i++;res[idx]=await fn(items[idx],idx)}};
+  await Promise.all(Array.from({length:Math.max(1,Math.min(limit,items.length))},worker));return res}
 async function rebootAll(){const aps=(LAST&&LAST.aps)||[];if(!aps.length)return;
   const rs=LAST.ranges.map(r=>r+'.x').join(' و ');
   if(!confirm('هعمل ريستارت لكل الأكسسات اللي اتفحصت في '+rs+' ('+aps.length+' أكسس) مع بعض.\n\nكل العملاء على الرينج هيفصلوا، والنت هيقف حوالي دقيقتين لحد ما الأكسسات تقوم.'+(LAST.failed.length?'\n\n⚠️ '+LAST.failed.length+' أكسس البرنامج مش قادر يدخلهم، ودول مش هيعملوا ريستارت.':'')+'\n\nأكمل؟'))return;
@@ -680,10 +683,10 @@ async function rebootList(aps,btn,log,doneLabel){btn.disabled=true;log.innerHTML
     let r;try{r=await api('ap_action',{ip:a.ip,action:'reboot',delay:d})}catch(e){r={error:'حصلت مشكلة'}}
     if(!r.error)logFix(a.ip,'reboot');return {a,r}};
   // نبعت على دفعات عشان مانضغطش على الفون، بس كله جوه نفس الـ 40 ثانية
-  const res=await Promise.all(aps.map(send1));   // كله في نفس اللحظة، مش على دفعات
+  const res=await poolRun(aps,18,send1);   // على دفعات (توازي 18) عشان مانضغطش على الجسر/الفون — وكله جوه نفس الـ60 ثانية فبيعملوا ريستارت مع بعض
   const again=res.filter(o=>o.r.error);
   if(again.length&&(Date.now()-t0)/1000<W-8){info.innerHTML='<span class="spin"></span> بعيد إرسال الأمر لـ '+again.length+' أكسس ماوصلهمش...';
-    const r2=await Promise.all(again.map(o=>send1(o.a)));r2.forEach(n=>{const o=res.find(z=>z.a===n.a);o.r=n.r})}
+    const r2=await poolRun(again,18,o=>send1(o.a));r2.forEach(n=>{const o=res.find(z=>z.a===n.a);o.r=n.r})}
   const okN=res.filter(o=>!o.r.error).length;
   info.className='diag '+(okN===aps.length?'ok':'warn');
   info.innerHTML=(okN===aps.length?'✅ ':'⚠️ ')+'أمر الريستارت وصل لـ '+okN+' من '+aps.length+' أكسس، وهيعملوا ريستارت مع بعض في نفس اللحظة.';
@@ -811,10 +814,10 @@ async function fixAll(){const list=(LAST._bad||[]).filter(x=>x.plan);if(!list.le
     const send1=async x=>{const d=Math.max(5,Math.round(W-(Date.now()-t0)/1000));
       let r;try{r=await api('ap_action',{ip:x.a.ip,action:x.plan,delay:d})}catch(e){r={error:'حصلت مشكلة'}}
       if(!r.error)logFix(x.a.ip,x.plan);return {x,r}};
-    const res=await Promise.all(acts.map(send1));
+    const res=await poolRun(acts,18,send1);
     const again=res.filter(o=>o.r.error);   // إعادة إرسال للي الأمر ماوصلوش، قبل ما الباقيين ينفّذوا
     if(again.length&&(Date.now()-t0)/1000<W-8){info.innerHTML='<span class="spin"></span> بعيد إرسال الأمر لـ '+again.length+' أكسس ماوصلهمش...';
-      const r2=await Promise.all(again.map(o=>send1(o.x)));r2.forEach(n=>{const o=res.find(z=>z.x===n.x);o.r=n.r})}
+      const r2=await poolRun(again,18,o=>send1(o.x));r2.forEach(n=>{const o=res.find(z=>z.x===n.x);o.r=n.r})}
     const okN=res.filter(o=>!o.r.error).length;
     info.className='diag '+(okN===acts.length?'ok':'warn');
     info.innerHTML=(okN===acts.length?'✅ ':'⚠️ ')+'الأمر وصل لـ '+okN+' من '+acts.length+' أكسس، وهينفّذوا مع بعض خلال ثواني.';
