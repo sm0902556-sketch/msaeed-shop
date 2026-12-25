@@ -307,8 +307,9 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> web.evaluateJavascript(js, null));
     }
 
-    @Override
     // يربط كل اتصالات البرنامج بشبكة محلية (واي فاي/إيثرنت) مش الـ VPN — عشان الوصول للأجهزة ميفصلش لما يكون فيه VPN شغّال
+    @Override
+    protected void onPause() { super.onPause(); pausedAt = System.currentTimeMillis(); web.resumeTimers(); } // العدّاد يكمّل في الخلفية
     void bindLocalNet() {
         try {
             if (Build.VERSION.SDK_INT < 23) return;
@@ -326,8 +327,6 @@ public class MainActivity extends Activity {
             cm.bindProcessToNetwork(pick); // pick=null معناها رجوع للشبكة الافتراضية
         } catch (Throwable e) { }
     }
-
-    protected void onPause() { super.onPause(); pausedAt = System.currentTimeMillis(); web.resumeTimers(); } // العدّاد يكمّل في الخلفية
 
     @Override
     protected void onResume() {
