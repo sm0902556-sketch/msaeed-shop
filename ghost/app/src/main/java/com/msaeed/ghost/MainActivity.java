@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         engine = new Engine(this);
+        bindLocalNet(); // اربط اتصالات البرنامج بالواي فاي المحلي عشان الـ VPN ميحوّلش الوصول للأجهزة في النفق
         prefs = getSharedPreferences("upd", MODE_PRIVATE);
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -245,6 +246,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void lockSet(boolean open) { Lock.set(open); }
         @JavascriptInterface public void lockLogout() { Lock.logout(); }
+        @JavascriptInterface public void bindLocalNet() { MainActivity.this.bindLocalNet(); } // الواجهة تندهها قبل الفحص عشان تتأكد إننا على الشبكة المحلية مش الـ VPN
 
         @JavascriptInterface
         public String takeBgScan() { String r = bgScan; bgScan = null; return r == null ? "" : r; }
@@ -306,11 +308,31 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    // يربط كل اتصالات البرنامج بشبكة محلية (واي فاي/إيثرنت) مش الـ VPN — عشان الوصول للأجهزة ميفصلش لما يكون فيه VPN شغّال
+    void bindLocalNet() {
+        try {
+            if (Build.VERSION.SDK_INT < 23) return;
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            android.net.Network pick = null, anyNonVpn = null;
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c == null) continue;
+                if (c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) continue; // عدّي شبكة الـ VPN
+                if (c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) { pick = n; break; }
+                if (anyNonVpn == null) anyNonVpn = n;
+            }
+            if (pick == null) pick = anyNonVpn; // لو مفيش واي فاي، أي شبكة غير الـ VPN
+            cm.bindProcessToNetwork(pick); // pick=null معناها رجوع للشبكة الافتراضية
+        } catch (Throwable e) { }
+    }
+
     protected void onPause() { super.onPause(); pausedAt = System.currentTimeMillis(); web.resumeTimers(); } // العدّاد يكمّل في الخلفية
 
     @Override
     protected void onResume() {
         super.onResume();
+        bindLocalNet(); // أعِد الربط بالشبكة المحلية (لو اتغيّرت أو اتفتح VPN والبرنامج مفتوح)
         // لو البرنامج فضل في الخلفية أكتر من دقيقة، يطلب البصمة تاني
         if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 60000 && web != null)
             web.evaluateJavascript("window.bioRelock&&window.bioRelock()", null);
