@@ -269,12 +269,12 @@ async function discover(ranges, fast) {
   // عدد اتصالات كبير عشان كل رينج يخلص في دفعة واحدة تقريباً (البروب مجرد فتح اتصال، رخيص)
   // لفّتين بس (مش 3) عشان الوقت: الأولى سريعة، والتانية بمهلة أطول للأجهزة الأبطأ
   // بنكتشف وندخل في نفس الوقت: نفتكر لكل جهاز بورت SSH اللي رد عليه عشان ندخله أسرع
-  const r1 = await pool(ips, 128, ip => probeSsh(ip, ports, 2000));
+  const r1 = await pool(ips, 160, ip => probeSsh(ip, ports, 1200));
   const found = []; ips.forEach((ip, i) => { if (r1[i]) { found.push(ip); ipPort[ip] = r1[i]; } });
   let rest = ips.filter((_, i) => !r1[i]);
   if (rest.length) {
     progress = { busy: true, text: `بحث تاني للأجهزة الأبطأ (لقيت ${found.length})`, done: 0, total: rest.length };
-    const r2 = await pool(rest, 128, ip => probeSsh(ip, ports, 4000));
+    const r2 = await pool(rest, 160, ip => probeSsh(ip, ports, 2500));
     rest.forEach((ip, i) => { if (r2[i]) { found.push(ip); ipPort[ip] = r2[i]; } });
   }
   // كمان: الأجهزة اللي الـ SSH مقفول فيها بس الويب مفتوح — نلاقيها بنفسنا (من غير اعتماد على المايكروتك)
@@ -282,7 +282,7 @@ async function discover(ranges, fast) {
   const noSsh = ips.filter(ip => !gotAll.has(ip));
   if (noSsh.length) {
     progress = { busy: true, text: 'بدوّر على أجهزة الويب (SSH مقفول)', done: 0, total: noSsh.length };
-    const rw = await pool(noSsh, 128, ip => probe(ip, webPort(), 2000));
+    const rw = await pool(noSsh, 160, ip => probe(ip, webPort(), 1200));
     noSsh.forEach((ip, i) => { if (rw[i]) found.push(ip); });
   }
   const all = [...new Set([...found, ...mt, ...prev])].sort(ipSort);
@@ -451,12 +451,12 @@ async function scan(ranges, fast) {
   // نقسم الأجهزة: اللي الـ SSH مفتوح فيه بالـ SSH، واللي مقفول نبص لبورت الويب
   progress = { busy: true, text: 'بفرز الأجهزة (SSH / ويب)', done: 0, total: targets.length };
   const ports = sshPorts();
-  const pr = await pool(targets, 128, ip => probeSsh(ip, ports, 2000));
+  const pr = await pool(targets, 160, ip => probeSsh(ip, ports, 1200));
   const sshTargets = [], rest = [];
   targets.forEach((ip, i) => { if (pr[i]) { ipPort[ip] = pr[i]; sshTargets.push(ip); } else rest.push(ip); });
   // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل فنتجاهله (مش فشل)
   let webTargets = [];
-  if (rest.length) { const wp = await pool(rest, 128, ip => probe(ip, webPort(), 2000)); rest.forEach((ip, i) => { if (wp[i]) webTargets.push(ip); }); }
+  if (rest.length) { const wp = await pool(rest, 160, ip => probe(ip, webPort(), 1200)); rest.forEach((ip, i) => { if (wp[i]) webTargets.push(ip); }); }
   const unreach = rest.length - webTargets.length;
   progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: sshTargets.length };
   const res = await pool(sshTargets, 40, ip => sshRun(ip, SCAN_CMD, null, 12000));
