@@ -468,10 +468,24 @@ async function detectOther(ip) {
   }
   return null;
 }
+// يرجّع رقم الحالة (status) لو وصل رد، أو 0 لو الاتصال اتقطع/انتهت المهلة (غالباً الجهاز بيعمل ريستارت)
+async function httpPost(ip, path, body, user, pass, timeout) {
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    if (user || pass) headers['Authorization'] = 'Basic ' + Buffer.from((user || '') + ':' + (pass || '')).toString('base64');
+    const r = await fetch(`http://${ip}${path}`, { method: 'POST', headers, body: body || '', redirect: 'manual', signal: ctrl.signal });
+    return r.status;
+  } catch (e) { return 0; } finally { clearTimeout(t); }
+}
 async function rebootOther(ip, type) {
-  if (type === 'realtek') { const r = await httpReq(ip, '/boafrm/formSysCmd', 'POST', 'sysCmd=reboot&apply=Apply&submit-url=%2Fsyscmd.htm', otherUser('realtek'), otherPass('realtek'), 8000); return r !== null; }
-  if (type === 'ddwrt') { const r = await httpReq(ip, '/apply.cgi', 'POST', 'submit_button=Reboot&action=Reboot&change_action=&submit_type=', otherUser('ddwrt'), otherPass('ddwrt'), 8000); return r !== null; }
-  return false;
+  const u = otherUser(type), p = otherPass(type);
+  let st;
+  if (type === 'realtek') st = await httpPost(ip, '/boafrm/formSysCmd', 'sysCmd=reboot&apply=Apply&submit-url=%2Fsyscmd.htm', u, p, 9000);
+  else if (type === 'ddwrt') st = await httpPost(ip, '/apply.cgi', 'submit_button=Management&action=Reboot&change_action=&submit_type=', u, p, 9000);
+  else return false;
+  if (st === 401 || st === 403) return false; // يوزر/باسورد غلط
+  return true; // رد تمام، أو الاتصال اتقطع لأن الجهاز بيعمل ريستارت
 }
 
 async function scan(ranges, fast) {
@@ -537,7 +551,8 @@ async function scan(ranges, fast) {
     failed: aps.filter(a => !a.ok).map(a => ({ ip: a.ip, err: a.err, raw: a.raw })),
     installed: ok.filter(a => a.installed).length,
     clients: an.clients, ghosts: an.ghosts, dups: an.dups, all,
-    aps: [...ok.map(a => ({ ip: a.ip, host: a.host, n: a.stations.length, installed: a.installed, running: !!a.running, gver: a.gver || 0, up: a.up, load: a.load, memA: a.memA, memT: a.memT, hapd: a.hapd, derr: a.derr, wifi: a.wifi ?? -1, web: !!a.web })), ...others]
+    aps: [...ok.map(a => ({ ip: a.ip, host: a.host, n: a.stations.length, installed: a.installed, running: !!a.running, gver: a.gver || 0, up: a.up, load: a.load, memA: a.memA, memT: a.memT, hapd: a.hapd, derr: a.derr, wifi: a.wifi ?? -1, web: !!a.web })), ...others],
+    others
   };
 }
 

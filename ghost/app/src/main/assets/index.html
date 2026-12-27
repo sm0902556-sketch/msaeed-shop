@@ -673,7 +673,17 @@ function renderScan(){
   if(j.aps.length)h+=`<div class="card"><h3>ريستارت لكل الرينج</h3>
     <div style="font-size:13px;color:var(--mut);line-height:1.7;margin-bottom:8px">بيعمل ريستارت لكل الأكسسات اللي اتفحصت (${j.aps.length} أكسس) مع بعض في نفس اللحظة، عشان الأجهزة اللي ورا بعض في السلك ماتتقطعش قبل ما يوصلها الأمر. النت هيقف على الرينج حوالي دقيقتين.</div>
     <button class="btn big red" id="rbAllBtn" onclick="rebootAll()">🔁 ريستارت لكل الرينج (${j.aps.length} أكسس)</button><div id="rbAllLog" style="margin-top:8px"></div></div>`;
+  if(j.others&&j.others.length)h+=`<div class="card"><h3>أجهزة DD-WRT / Realtek <span style="background:#7c3aed;color:#fff;padding:1px 8px;border-radius:8px;font-size:13px">${j.others.length}</span></h3>
+    <div style="font-size:13px;color:var(--mut);line-height:1.7;margin-bottom:8px">دي أجهزة DD-WRT / Realtek اتكشفت في الفحص — ريستارت فقط. الزر ده بيعمل ريستارت لكلهم مع بعض.</div>
+    <button class="btn big red" id="rbOtherBtn" onclick="rebootOthers()">🔁 ريستارت كل أجهزة DD-WRT / Realtek (${j.others.length})</button><div id="rbOtherLog" style="margin-top:8px"></div></div>`;
   $('scanRes').innerHTML=h;
+}
+async function rebootOthers(){const o=(LAST&&LAST.others)||[];if(!o.length)return toast('مفيش أجهزة DD-WRT/Realtek');
+  if(!confirm('هعمل ريستارت لـ '+o.length+' جهاز DD-WRT/Realtek مع بعض.\n\nأكمل؟'))return;
+  const btn=$('rbOtherBtn'),log=$('rbOtherLog');btn.disabled=true;log.innerHTML='<div class="diag">⏳ ببعت الريستارت...</div>';
+  let ok=0,fail=0;
+  await Promise.all(o.map(async a=>{try{const r=await api('ap_action',{ip:a.ip,action:'reboot',type:a.type||''});if(r&&r.ok)ok++;else fail++;}catch(e){fail++;}}));
+  btn.disabled=false;log.innerHTML=`<div class="diag ${fail?'warn':'ok'}">🔁 اتبعت الريستارت: ${ok} نجح${fail?('، '+fail+' فشل (يوزر/باسورد؟)'):''}</div>`;
 }
 async function rebootAll(){const aps=(LAST&&LAST.aps)||[];if(!aps.length)return;
   const rs=LAST.ranges.map(r=>r+'.x').join(' و ');

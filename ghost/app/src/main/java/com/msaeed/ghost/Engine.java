@@ -728,6 +728,7 @@ public class Engine {
             }
         }
         // ---- كشف أجهزة DD-WRT / Realtek (ريستارت فقط) من اللي مش OpenWrt ----
+        JSONArray otherList = new JSONArray(); // نفس الأجهزة في حقل منفصل عشان الكارت المستقل بزر واحد
         if (cfg.optBoolean("other_on", true)) {
             Set<String> okIps = new HashSet<>(); for (AP a : ok) okIps.add(a.ip);
             List<String> cands = new ArrayList<>();
@@ -739,7 +740,9 @@ public class Engine {
                     List<String> types = pool(webc, 16, dip -> detectOther(dip));
                     for (int i = 0; i < webc.size(); i++) {
                         String t = types.get(i); if (t == null) continue;
-                        apList.put(new JSONObject().put("ip", webc.get(i)).put("host", "realtek".equals(t) ? "Realtek AP" : "DD-WRT").put("n", 0).put("type", t).put("restartOnly", true).put("web", true));
+                        JSONObject od = new JSONObject().put("ip", webc.get(i)).put("host", "realtek".equals(t) ? "Realtek AP" : "DD-WRT").put("n", 0).put("type", t).put("restartOnly", true).put("web", true);
+                        apList.put(od);      // يفضل في الفحص العادي (الجدول)
+                        otherList.put(od);   // وكمان في الكارت المستقل
                     }
                 }
             }
@@ -779,7 +782,7 @@ public class Engine {
         o.put("scanned", targets.size()); o.put("okCount", ok.size()); o.put("failed", failed);
         o.put("installed", installed); o.put("clients", byMac.size()); o.put("ghosts", ghosts);
         o.put("web", webOk); o.put("unreach", unreach);
-        o.put("dups", dups); o.put("all", all); o.put("aps", apList);
+        o.put("dups", dups); o.put("all", all); o.put("aps", apList); o.put("others", otherList);
         return o;
     }
 
@@ -1113,17 +1116,34 @@ public class Engine {
         return null;
     }
 
-    // ريستارت لـ DD-WRT / Realtek عبر الويب — يرجّع true لو الطلب اتبعت
+    // POST ويرجّع رقم الحالة (status)، أو 0 لو الاتصال اتقطع/انتهت المهلة (غالباً الجهاز بيعمل ريستارت)
+    private int httpPost(String ip, String path, String body, String user, String pass, int timeout) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("http://" + ip + path).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(timeout); c.setReadTimeout(timeout);
+            c.setRequestMethod("POST");
+            if ((user != null && !user.isEmpty()) || (pass != null && !pass.isEmpty())) {
+                String tok = android.util.Base64.encodeToString(((user == null ? "" : user) + ":" + (pass == null ? "" : pass)).getBytes("UTF-8"), android.util.Base64.NO_WRAP);
+                c.setRequestProperty("Authorization", "Basic " + tok);
+            }
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            try (OutputStream os = c.getOutputStream()) { os.write((body == null ? "" : body).getBytes("UTF-8")); }
+            return c.getResponseCode();
+        } catch (Exception e) { return 0; }
+        finally { try { if (c != null) c.disconnect(); } catch (Exception e) {} }
+    }
+
+    // ريستارت لـ DD-WRT / Realtek عبر الويب — true لو نجح أو الاتصال اتقطع (الجهاز بيعمل ريستارت)، false لو يوزر/باسورد غلط
     private boolean rebootOther(String ip, String type) {
-        if ("realtek".equals(type)) {
-            String r = httpReq(ip, "/boafrm/formSysCmd", "POST", "sysCmd=reboot&apply=Apply&submit-url=%2Fsyscmd.htm", otherUser("realtek"), otherPass("realtek"), 8000);
-            return r != null;
-        }
-        if ("ddwrt".equals(type)) {
-            String r = httpReq(ip, "/apply.cgi", "POST", "submit_button=Reboot&action=Reboot&change_action=&submit_type=", otherUser("ddwrt"), otherPass("ddwrt"), 8000);
-            return r != null;
-        }
-        return false;
+        int st;
+        if ("realtek".equals(type)) st = httpPost(ip, "/boafrm/formSysCmd", "sysCmd=reboot&apply=Apply&submit-url=%2Fsyscmd.htm", otherUser("realtek"), otherPass("realtek"), 9000);
+        else if ("ddwrt".equals(type)) st = httpPost(ip, "/apply.cgi", "submit_button=Management&action=Reboot&change_action=&submit_type=", otherUser("ddwrt"), otherPass("ddwrt"), 9000);
+        else return false;
+        if (st == 401 || st == 403) return false; // يوزر/باسورد غلط
+        return true;
     }
 
     // ---------------- kick ----------------
