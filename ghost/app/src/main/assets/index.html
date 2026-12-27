@@ -341,6 +341,13 @@ html[data-ui=modern] footer{padding-bottom:96px}
     <label>بورت البرنامج</label><input id="c_lport" type="number">
     <div id="urls" style="margin-top:12px;font-size:13px"></div>
   </div>
+  <div class="card">
+    <h3>أجهزة DD-WRT / Realtek (ريستارت فقط)</h3>
+    <label class="mini" style="align-items:center"><input type="checkbox" id="c_other_on" style="width:18px;height:18px;accent-color:var(--gold)"> اكتشفهم وقت الفحص وضُمّهم للريستارت</label>
+    <div class="row" style="margin-top:8px"><div><label>DD-WRT: يوزر</label><input id="c_dw_user" placeholder="admin" autocapitalize="off" style="direction:ltr;text-align:center"></div><div><label>DD-WRT: باسورد</label><input id="c_dw_pass" type="password" placeholder="admin" style="direction:ltr;text-align:center"></div></div>
+    <div class="row"><div><label>Realtek: يوزر</label><input id="c_rt_user" placeholder="(فاضي)" autocapitalize="off" style="direction:ltr;text-align:center"></div><div><label>Realtek: باسورد</label><input id="c_rt_pass" type="password" placeholder="(فاضي)" style="direction:ltr;text-align:center"></div></div>
+    <div style="font-size:12px;color:var(--mut);margin-top:6px">الريالتك غالبًا من غير يوزر/باسورد (سيبهم فاضيين). DD-WRT افتراضي admin/admin. دول للريستارت بس.</div>
+  </div>
   <button class="btn big" onclick="saveCfg()">حفظ</button>
 </section>
 </main>
@@ -656,7 +663,7 @@ function renderScan(){
   h+=`<div class="card"><h3>دوّر على عميل</h3><input id="find" placeholder="اكتب MAC أو IP أو اسم الكارت" oninput="findMac()"><div id="findRes" style="margin-top:8px"></div></div>`;
   if(j.dups.length)h+=`<div class="card"><details><summary>عملاء ظاهرين على أكسسين بس مش أكيد معلّقين (${j.dups.length})</summary><div class="tw"><table><tr><th>MAC</th><th>AP</th><th>idle</th><th>real AP</th></tr>${j.dups.map(d=>`<tr><td>${esc(d.mac)}</td><td>${esc(d.ip)}</td><td>${sec(d.inactive)}</td><td>${esc(d.real)}</td></tr>`).join('')}</table></div></details></div>`;
   }
-  h+=`<div class="card"><details><summary>الأكسسات (${j.aps.length})</summary><div class="tw"><table><tr><th>IP</th><th>name</th><th>clients</th><th>up</th><th>RAM</th><th>script</th><th></th></tr>${j.aps.map(a=>`<tr><td>${esc(a.ip)}</td><td>${esc(a.host)}</td><td>${a.n}</td><td>${fmtUp(a.up)}</td><td>${a.memT?Math.round(a.memA/1024)+'/'+Math.round(a.memT/1024)+'MB':''}</td><td class="${a.installed&&a.running&&a.gver>=2?'okc':'badc'}">${!a.installed?'✗':!a.running?'واقف':a.gver<2?'قديم':'✓'}</td><td><button class="btn" style="padding:5px 8px;font-size:12px" onclick="apAct('${esc(a.ip)}','wifi',this)">📶 واي فاي</button> <button class="btn red" style="padding:5px 8px;font-size:12px" onclick="apAct('${esc(a.ip)}','reboot',this)">🔁 ريستارت</button></td></tr>`).join('')}</table></div></details>`;
+  h+=`<div class="card"><details><summary>الأكسسات (${j.aps.length})</summary><div class="tw"><table><tr><th>IP</th><th>name</th><th>clients</th><th>up</th><th>RAM</th><th>script</th><th></th></tr>${j.aps.map(a=>a.restartOnly?`<tr><td>${esc(a.ip)}</td><td>${esc(a.host)} <span style="background:#7c3aed;color:#fff;padding:1px 6px;border-radius:6px;font-size:11px;white-space:nowrap">${a.type==='realtek'?'Realtek':'DD-WRT'}</span></td><td>—</td><td>—</td><td>—</td><td class="badc">ريستارت فقط</td><td><button class="btn red" style="padding:5px 8px;font-size:12px" onclick="apAct('${esc(a.ip)}','reboot',this)">🔁 ريستارت</button></td></tr>`:`<tr><td>${esc(a.ip)}</td><td>${esc(a.host)}</td><td>${a.n}</td><td>${fmtUp(a.up)}</td><td>${a.memT?Math.round(a.memA/1024)+'/'+Math.round(a.memT/1024)+'MB':''}</td><td class="${a.installed&&a.running&&a.gver>=2?'okc':'badc'}">${!a.installed?'✗':!a.running?'واقف':a.gver<2?'قديم':'✓'}</td><td><button class="btn" style="padding:5px 8px;font-size:12px" onclick="apAct('${esc(a.ip)}','wifi',this)">📶 واي فاي</button> <button class="btn red" style="padding:5px 8px;font-size:12px" onclick="apAct('${esc(a.ip)}','reboot',this)">🔁 ريستارت</button></td></tr>`).join('')}</table></div></details>`;
   if(j.failed.length)h+=`<details ${j.okCount?'':'open'}><summary>أكسسات ماقدرتش أدخلها (${j.failed.length})</summary>
     <div style="font-size:12px;color:var(--mut);padding:0 12px 8px">دوس «فحص» عشان تعرف المشكلة والحل، أو «فحص تاني للكل» لو كانت بتقوم.</div>
     <div style="padding:0 12px 8px"><button class="btn" style="padding:7px 12px;font-size:13px" onclick="doScan()">🔄 فحص تاني للكل</button></div>
@@ -678,7 +685,7 @@ async function rebootList(aps,btn,log,doneLabel){btn.disabled=true;log.innerHTML
   const info=add('info','<span class="spin"></span> ببعت أمر الريستارت لـ '+aps.length+' أكسس مع بعض...');
   const W=60,t0=Date.now();
   const send1=async a=>{const d=Math.max(5,Math.round(W-(Date.now()-t0)/1000));
-    let r;try{r=await api('ap_action',{ip:a.ip,action:'reboot',delay:d})}catch(e){r={error:'حصلت مشكلة'}}
+    let r;try{r=await api('ap_action',{ip:a.ip,action:'reboot',delay:d,type:a.type||''})}catch(e){r={error:'حصلت مشكلة'}}
     if(!r.error)logFix(a.ip,'reboot');return {a,r}};
   // نبعت على دفعات عشان مانضغطش على الفون، بس كله جوه نفس الـ 40 ثانية
   const res=await Promise.all(aps.map(send1));   // كله في نفس اللحظة، مش على دفعات
@@ -831,7 +838,8 @@ async function fixAll(){const list=(LAST._bad||[]).filter(x=>x.plan);if(!list.le
 async function apAct(ip,act,btn){
   if(!confirm(act==='wifi'?'هعيد تشغيل الواي فاي على '+ip+'، والعملاء اللي عليه هيفصلوا ثواني ويرجعوا. أكمل؟':'هعمل ريستارت للأكسس '+ip+'، وهيقف حوالي دقيقة. أكمل؟'))return;
   btn.disabled=true;const t=btn.textContent;btn.textContent='...';
-  let r;try{r=await api('ap_action',{ip,action:act})}catch(e){btn.disabled=false;btn.textContent=t;return}
+  const _ap=((LAST&&LAST.aps)||[]).find(a=>a.ip===ip);const _type=(_ap&&_ap.type)||'';
+  let r;try{r=await api('ap_action',{ip,action:act,type:_type})}catch(e){btn.disabled=false;btn.textContent=t;return}
   btn.textContent=t;
   if(r.error){btn.disabled=false;toast(r.error)}else{logFix(ip,act);}if(!r.error)toast(act==='wifi'?'✅ الواي فاي بيعيد التشغيل على '+ip:'✅ الأكسس '+ip+' بيعمل ريستارت')}
 let CD=null;
@@ -950,6 +958,7 @@ async function loadCfg(){
   $('c_multi').checked=_multi;pwMulti(_multi);const _pwu=[...new Set(_pw.map(x=>String(x).trim()).filter(Boolean))];pwRows(_pwu.length?_pwu:['']);
   credRows(Array.isArray(CFG.creds)&&CFG.creds.length?CFG.creds:[{u:'admin',p:'admin'}]);
   if($('c_sshports'))$('c_sshports').value=(Array.isArray(CFG.ssh_ports)?CFG.ssh_ports:[]).join(', ');
+  if($('c_other_on')){$('c_other_on').checked=CFG.other_on!==false;$('c_dw_user').value=CFG.dw_user||'';$('c_dw_pass').value=CFG.dw_pass||'';$('c_rt_user').value=CFG.rt_user||'';$('c_rt_pass').value=CFG.rt_pass||'';}
   if(!NATIVE)$('urls').innerHTML='<div style="color:var(--mut)">تفتحه من الموبايل وهو على نفس الشبكة:</div>'+(j.urls||[]).map(u=>`<div class="ltr" style="color:var(--gold2);margin-top:4px">${esc(u)}</div>`).join('');
   chips('scanChips');chips('instChips');
 }
@@ -959,7 +968,7 @@ async function saveCfg(quiet){
   const _multi=$('c_multi').checked;
   const _pws=_multi?[...new Set([...document.querySelectorAll('#pwList .pwRow')].map(x=>x.value.trim()).filter(Boolean))]:[];
   const j=await api('config',{config:{user:$('c_user').value,port:+$('c_port').value,ssh_ports:($('c_sshports')?$('c_sshports').value:'').split(/[\s,]+/).map(Number).filter(p=>p>0),multi:_multi,passwords:_pws,creds:readCreds(),
-    ranges:$('c_ranges').value.split(/[\s,]+/).map(s=>s.replace(/\.x$|\.$/,'')).filter(Boolean),from:+$('c_from').value,to:+$('c_to').value,mt_on:$('m_on').checked,mt_ip:$('m_ip').value,mt_port:+$('m_port').value||0,mt_user:$('m_user').value,mt_pass:$('m_pass').value,mt_clear:$('m_clear').checked,listen_port:NATIVE?0:+$('c_lport').value}});
+    ranges:$('c_ranges').value.split(/[\s,]+/).map(s=>s.replace(/\.x$|\.$/,'')).filter(Boolean),from:+$('c_from').value,to:+$('c_to').value,mt_on:$('m_on').checked,mt_ip:$('m_ip').value,mt_port:+$('m_port').value||0,mt_user:$('m_user').value,mt_pass:$('m_pass').value,mt_clear:$('m_clear').checked,other_on:$('c_other_on').checked,dw_user:$('c_dw_user').value,dw_pass:$('c_dw_pass').value,rt_user:$('c_rt_user').value,rt_pass:$('c_rt_pass').value,listen_port:NATIVE?0:+$('c_lport').value}});
   if(j.error)return toast(j.error);$('m_pass').value='';if(quiet!==true)toast('اتحفظ');loadCfg();
 }
 async function checkUpd(manual){if(manual)$('updSt').textContent='بدوّر على تحديث...';

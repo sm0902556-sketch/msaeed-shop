@@ -158,6 +158,9 @@ public class Engine {
             case "ap_action": {
                 String ip = b.optString("ip"), act = b.optString("action");
                 if (!IP.matcher(ip).matches()) return err("IP غلط");
+                String otype = b.optString("type", "");
+                if (("ddwrt".equals(otype) || "realtek".equals(otype)) && "reboot".equals(act)) // أجهزة DD-WRT/Realtek: ريستارت عبر الويب
+                    return rebootOther(ip, otype) ? "{\"ok\":true}" : err("فشل الريستارت (" + otype + ")");
                 int d = Math.max(1, Math.min(120, b.optInt("delay", 1))); // تأخير بالثواني قبل التنفيذ
                 String cmd = null;
                 if ("wifi".equals(act) || "reboot".equals(act)) { // بيكمّل حتى لو اتصال الـ SSH اتقفل
@@ -256,6 +259,8 @@ public class Engine {
         if (n.has("mt_user")) cfg.put("mt_user", n.optString("mt_user").trim());
         if (!n.optString("mt_pass").isEmpty()) cfg.put("mt_pass", n.optString("mt_pass"));
         if (n.optBoolean("mt_clear")) cfg.put("mt_pass", "");
+        for (String k : new String[]{"dw_user", "dw_pass", "rt_user", "rt_pass"}) if (n.has(k)) cfg.put(k, n.optString(k));
+        if (n.has("other_on")) cfg.put("other_on", n.optBoolean("other_on"));
         save();
     }
 
@@ -722,6 +727,23 @@ public class Engine {
                 cfg.put("aps", new JSONArray(l2)); save();
             }
         }
+        // ---- كشف أجهزة DD-WRT / Realtek (ريستارت فقط) من اللي مش OpenWrt ----
+        if (cfg.optBoolean("other_on", true)) {
+            Set<String> okIps = new HashSet<>(); for (AP a : ok) okIps.add(a.ip);
+            List<String> cands = new ArrayList<>();
+            for (String tip : targets) if (!okIps.contains(tip)) cands.add(tip);
+            if (!cands.isEmpty()) {
+                progress("بدوّر على أجهزة DD-WRT / Realtek", cands.size());
+                List<String> webc = probeAll(cands, 80, 160, 1200); // بورت الويب 80 مفتوح؟
+                if (!webc.isEmpty()) {
+                    List<String> types = pool(webc, 16, dip -> detectOther(dip));
+                    for (int i = 0; i < webc.size(); i++) {
+                        String t = types.get(i); if (t == null) continue;
+                        apList.put(new JSONObject().put("ip", webc.get(i)).put("host", "realtek".equals(t) ? "Realtek AP" : "DD-WRT").put("n", 0).put("type", t).put("restartOnly", true).put("web", true));
+                    }
+                }
+            }
+        }
         final int webIdle = cfg.optInt("web_idle", 120000);
         Map<String, List<Sta>> byMac = new LinkedHashMap<>();
         for (AP ap : ok) for (Sta s : ap.st) byMac.computeIfAbsent(s.mac, k -> new ArrayList<>()).add(s);
@@ -1047,6 +1069,61 @@ public class Engine {
             JSONArray res = r.optJSONArray("result");
             return res != null && res.optInt(0) == 0;
         } catch (Exception e) { return false; }
+    }
+
+    // ============ DD-WRT / Realtek (ريستارت فقط عبر الويب) ============
+    private String otherUser(String type) { return cfg.optString("realtek".equals(type) ? "rt_user" : "dw_user", "realtek".equals(type) ? "" : "admin"); }
+    private String otherPass(String type) { return cfg.optString("realtek".equals(type) ? "rt_pass" : "dw_pass", "realtek".equals(type) ? "" : "admin"); }
+
+    // طلب HTTP عام (GET/POST) مع لوجين اختياري — يرجّع نص الرد أو null
+    private String httpReq(String ip, String path, String method, String body, String user, String pass, int timeout) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("http://" + ip + path).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(timeout); c.setReadTimeout(timeout);
+            c.setRequestMethod(method);
+            if ((user != null && !user.isEmpty()) || (pass != null && !pass.isEmpty())) {
+                String tok = android.util.Base64.encodeToString(((user == null ? "" : user) + ":" + (pass == null ? "" : pass)).getBytes("UTF-8"), android.util.Base64.NO_WRAP);
+                c.setRequestProperty("Authorization", "Basic " + tok);
+            }
+            if ("POST".equals(method)) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                try (OutputStream os = c.getOutputStream()) { os.write((body == null ? "" : body).getBytes("UTF-8")); }
+            }
+            int code = c.getResponseCode();
+            InputStream is = (code >= 400) ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+            if (is != null) while ((n = is.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > 262144) break; }
+            return bo.toString("ISO-8859-1");
+        } catch (Exception e) { return null; }
+        finally { try { if (c != null) c.disconnect(); } catch (Exception e) {} }
+    }
+
+    // كشف نوع الجهاز من صفحة الويب (بورت 80): ddwrt / realtek / null
+    private String detectOther(String ip) {
+        for (String path : new String[]{"/", "/home.htm", "/Info.htm"}) {
+            String s = httpReq(ip, path, "GET", null, null, null, 3500);
+            if (s == null) continue;
+            String low = s.toLowerCase();
+            if (low.contains("dd-wrt") || low.contains("ddwrt")) return "ddwrt";
+            if (low.contains("realtek") || low.contains("wlan access point") || low.contains("/boafrm/")) return "realtek";
+        }
+        return null;
+    }
+
+    // ريستارت لـ DD-WRT / Realtek عبر الويب — يرجّع true لو الطلب اتبعت
+    private boolean rebootOther(String ip, String type) {
+        if ("realtek".equals(type)) {
+            String r = httpReq(ip, "/boafrm/formSysCmd", "POST", "sysCmd=reboot&apply=Apply&submit-url=%2Fsyscmd.htm", otherUser("realtek"), otherPass("realtek"), 8000);
+            return r != null;
+        }
+        if ("ddwrt".equals(type)) {
+            String r = httpReq(ip, "/apply.cgi", "POST", "submit_button=Reboot&action=Reboot&change_action=&submit_type=", otherUser("ddwrt"), otherPass("ddwrt"), 8000);
+            return r != null;
+        }
+        return false;
     }
 
     // ---------------- kick ----------------
