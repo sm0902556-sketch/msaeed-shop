@@ -239,6 +239,7 @@ html[data-ui=modern] footer{padding-bottom:96px}
     </div>
     <button class="btn big" style="margin-top:10px" id="scanBtn" onclick="doScan()">🔍 ابدأ الفحص الشامل</button>
     <button class="btn ghost" id="scanFastBtn" style="margin-top:8px" onclick="doScan(false,true)">⚡ فحص سريع (من المايكروتك بس)</button>
+    <button class="btn ghost" id="scanOtherBtn" style="margin-top:8px;color:#a78bfa;border-color:#7c3aed" onclick="doScanOther()">🔎 فحص أجهزة DD-WRT / Realtek</button>
     <div style="font-size:12px;color:var(--mut);margin-top:6px">السريع للمتابعة بسرعة؛ لو حسيت إنه فوّت أكسس استخدم الشامل.</div>
     <div class="mut" style="font-size:12px;margin-top:10px;color:var(--mut)">الفحص بيكشف بس، ومش بيفصل أي حد غير لما تدوس «فصل المحدد».</div>
     <div id="scanProg"></div>
@@ -592,7 +593,26 @@ async function doScan(focus,fast){
   if(j.error){$('scanRes').innerHTML=`<div class="card"><div class="diag bad">${esc(j.error)}</div></div>`;return}
   j.ranges=ranges;j.mode=focus===true?'prob':'ghost';LAST=j;renderScan();if(focus===true){const c=$('healthCard');if(c)c.scrollIntoView({behavior:'smooth',block:'start'})}
 }
+async function doScanOther(){
+  const ranges=picked('scanChips');if(!ranges.length)return toast('اختار رينج واحد على الأقل');
+  try{window.Android&&Android.bindLocalNet&&Android.bindLocalNet()}catch(e){}
+  clearOutputs('scanRes');
+  let j;try{j=await withProgress('scanProg',['scanBtn','probBtn','scanFastBtn','probFastBtn','scanOtherBtn'],()=>api('scan_other',{ranges}))}catch(e){return}
+  if(j.error){$('scanRes').innerHTML=`<div class="card"><div class="diag bad">${esc(j.error)}</div></div>`;return}
+  j.ranges=ranges;j.mode='other';LAST=j;renderScan();
+}
+function renderScanOther(){
+  const j=LAST,o=j.others||[];
+  let h=`<div class="card"><div style="font-size:13px;color:var(--mut);margin-bottom:8px">فحص DD-WRT / Realtek على: <span class="ltr" style="color:var(--gold2)">${esc(j.ranges.map(r=>r+'.x').join('  '))}</span></div>
+    <div class="stats"><div class="stat"><b>${o.length}</b>جهاز DD-WRT / Realtek</div></div></div>`;
+  if(!o.length)h+=`<div class="card"><div class="diag warn">مالقيتش أي جهاز DD-WRT أو Realtek في الرينج ده. اتأكد إنهم شغّالين واليوزر/الباسورد مظبوط في الإعدادات.</div></div>`;
+  else h+=`<div class="card"><h3>أجهزة DD-WRT / Realtek <span style="background:#7c3aed;color:#fff;padding:1px 8px;border-radius:8px;font-size:13px">${o.length}</span></h3>
+    <div class="tw"><table><tr><th>IP</th><th>النوع</th><th></th></tr>${o.map(a=>`<tr><td class="ltr">${esc(a.ip)}</td><td><span style="background:#7c3aed;color:#fff;padding:1px 6px;border-radius:6px;font-size:11px">${a.type==='realtek'?'Realtek':'DD-WRT'}</span></td><td><button class="btn red" style="padding:5px 8px;font-size:12px" onclick="apAct('${esc(a.ip)}','reboot',this)">🔁 ريستارت</button></td></tr>`).join('')}</table></div>
+    <button class="btn big red" id="rbOtherBtn" style="margin-top:10px" onclick="rebootOthers()">🔁 ريستارت كل أجهزة DD-WRT / Realtek (${o.length})</button><div id="rbOtherLog" style="margin-top:8px"></div></div>`;
+  $('scanRes').innerHTML=h;
+}
 function renderScan(){
+  if(LAST&&LAST.onlyOther)return renderScanOther();
   const j=LAST,P=j.mode==='prob';
   let h=`<div class="card"><div style="font-size:13px;color:var(--mut);margin-bottom:8px">اتفحص: <span class="ltr" style="color:var(--gold2)">${esc(j.ranges.map(r=>r+'.x').join('  '))}</span></div><div class="stats">
     <div class="stat"><b>${j.okCount}</b>أكسس اتفحص</div><div class="stat"><b>${j.clients}</b>عميل متوصل</div>

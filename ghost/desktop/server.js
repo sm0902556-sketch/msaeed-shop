@@ -488,6 +488,21 @@ async function rebootOther(ip, type) {
   return true; // رد تمام، أو الاتصال اتقطع لأن الجهاز بيعمل ريستارت
 }
 
+// فحص مخصّص لأجهزة DD-WRT / Realtek بس (بورت 80 + كشف النوع) — مركّز وسريع، مايلمسش منطق OpenWrt
+async function scanOther(ranges) {
+  const ips = ipsOf(ranges);
+  progress = { busy: true, text: 'بدوّر على أجهزة DD-WRT / Realtek', done: 0, total: ips.length };
+  const wp = await pool(ips, 160, ip => probe(ip, 80, 1200));
+  const webc = []; ips.forEach((ip, i) => { if (wp[i]) webc.push(ip); });
+  const others = [];
+  if (webc.length) {
+    progress = { busy: true, text: 'بتأكد من نوع الأجهزة', done: 0, total: webc.length };
+    const types = await pool(webc, 16, ip => detectOther(ip));
+    webc.forEach((ip, i) => { if (types[i]) others.push({ ip, host: types[i] === 'realtek' ? 'Realtek AP' : 'DD-WRT', n: 0, type: types[i], restartOnly: true, web: true }); });
+  }
+  return { onlyOther: true, scanned: ips.length, okCount: 0, web: 0, unreach: 0, failed: [], installed: 0, clients: 0, ghosts: [], dups: [], all: [], aps: others, others };
+}
+
 async function scan(ranges, fast) {
   const prev = cfg.aps.filter(ip => ranges.includes(rangeOf(ip)));
   const targets = [...new Set([...(await discover(ranges, fast)), ...prev])].sort(ipSort);
@@ -962,6 +977,7 @@ const server = http.createServer(async (req, res) => {
     case '/api/discover': return guard(res, async () => { const f = await discover(ranges); return { found: f.length, total: cfg.aps.length }; });
     case '/api/discover_ranges': return guard(res, () => discoverRanges());
     case '/api/scan': return guard(res, () => scan(ranges, !!b.fast));
+    case '/api/scan_other': return guard(res, () => scanOther(ranges));
     case '/api/kick': return guard(res, async () => ({ results: await kick(b.items) }));
     case '/api/client_diag': return guard(res, () => clientDiag(b.q));
     case '/api/mt_fix': return guard(res, async () => ({ error: 'البرنامج مبقاش بيمسح حاجة من المايكروتك — قراية بس' }));

@@ -204,6 +204,7 @@ public class Engine {
                 case "discover": { List<String> f = discover(ranges, false); return new JSONObject().put("found", f.size()).toString(); }
                 case "discover_ranges": return discoverRanges().toString();
                 case "scan": return scan(ranges, b.optBoolean("fast")).toString();
+                case "scan_other": return scanOther(ranges).toString();
                 case "kick": return new JSONObject().put("results", kick(b.optJSONArray("items"))).toString();
                 case "client_diag": return clientDiag(b.optString("q")).toString();
                 case "mt_fix": return new JSONObject().put("error", "البرنامج مبقاش بيمسح حاجة من المايكروتك — قراية بس").toString();
@@ -651,6 +652,28 @@ public class Engine {
         o.put("iface", s.iface); o.put("mac", s.mac); o.put("inactive", s.inactive); o.put("signal", s.signal);
         o.put("connected", s.connected); o.put("wired", s.wired); o.put("ip", s.ip); o.put("host", s.host);
         o.put("web", s.web);
+        return o;
+    }
+
+    // فحص مخصّص لأجهزة DD-WRT / Realtek بس (بورت 80 + كشف النوع) — مركّز وسريع، مايلمسش منطق OpenWrt
+    private JSONObject scanOther(List<String> ranges) throws Exception {
+        List<String> ips = ipsOf(ranges);
+        progress("بدوّر على أجهزة DD-WRT / Realtek", ips.size());
+        List<String> webc = probeAll(ips, 80, 160, 1200);
+        JSONArray others = new JSONArray();
+        if (!webc.isEmpty()) {
+            progress("بتأكد من نوع الأجهزة", webc.size());
+            List<String> types = pool(webc, 16, dip -> detectOther(dip));
+            for (int i = 0; i < webc.size(); i++) {
+                String t = types.get(i); if (t == null) continue;
+                others.put(new JSONObject().put("ip", webc.get(i)).put("host", "realtek".equals(t) ? "Realtek AP" : "DD-WRT").put("n", 0).put("type", t).put("restartOnly", true).put("web", true));
+            }
+        }
+        JSONObject o = new JSONObject();
+        o.put("onlyOther", true).put("scanned", ips.size()).put("okCount", 0).put("web", 0).put("unreach", 0);
+        o.put("failed", new JSONArray()).put("installed", 0).put("clients", 0);
+        o.put("ghosts", new JSONArray()).put("dups", new JSONArray()).put("all", new JSONArray());
+        o.put("aps", others).put("others", others);
         return o;
     }
 
