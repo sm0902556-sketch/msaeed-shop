@@ -444,65 +444,6 @@ async function webReboot(ip) {
   } catch (e) { return false; }
 }
 
-// ===== DD-WRT / Realtek (ريستارت فقط عبر الويب) =====
-function otherUser(type) { return type === 'realtek' ? (cfg.rt_user || '') : (cfg.dw_user || 'admin'); }
-function otherPass(type) { return type === 'realtek' ? (cfg.rt_pass || '') : (cfg.dw_pass || 'admin'); }
-async function httpReq(ip, path, method, body, user, pass, timeout) {
-  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), timeout);
-  try {
-    const headers = {};
-    if (user || pass) headers['Authorization'] = 'Basic ' + Buffer.from((user || '') + ':' + (pass || '')).toString('base64');
-    const opt = { method, headers, redirect: 'manual', signal: ctrl.signal };
-    if (method === 'POST') { headers['Content-Type'] = 'application/x-www-form-urlencoded'; opt.body = body || ''; }
-    const r = await fetch(`http://${ip}${path}`, opt);
-    return await r.text();
-  } catch (e) { return null; } finally { clearTimeout(t); }
-}
-async function detectOther(ip) {
-  for (const path of ['/', '/home.htm', '/Info.htm']) {
-    const s = await httpReq(ip, path, 'GET', null, null, null, 3500);
-    if (!s) continue;
-    const low = s.toLowerCase();
-    if (low.includes('dd-wrt') || low.includes('ddwrt')) return 'ddwrt';
-    if (low.includes('realtek') || low.includes('wlan access point') || low.includes('/boafrm/')) return 'realtek';
-  }
-  return null;
-}
-// يرجّع رقم الحالة (status) لو وصل رد، أو 0 لو الاتصال اتقطع/انتهت المهلة (غالباً الجهاز بيعمل ريستارت)
-async function httpPost(ip, path, body, user, pass, timeout) {
-  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), timeout);
-  try {
-    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
-    if (user || pass) headers['Authorization'] = 'Basic ' + Buffer.from((user || '') + ':' + (pass || '')).toString('base64');
-    const r = await fetch(`http://${ip}${path}`, { method: 'POST', headers, body: body || '', redirect: 'manual', signal: ctrl.signal });
-    return r.status;
-  } catch (e) { return 0; } finally { clearTimeout(t); }
-}
-async function rebootOther(ip, type) {
-  const u = otherUser(type), p = otherPass(type);
-  let st;
-  if (type === 'realtek') st = await httpPost(ip, '/boafrm/formSysCmd', 'sysCmd=reboot&apply=Apply&submit-url=%2Fsyscmd.htm', u, p, 9000);
-  else if (type === 'ddwrt') st = await httpPost(ip, '/apply.cgi', 'submit_button=Management&action=Reboot&change_action=&submit_type=', u, p, 9000);
-  else return false;
-  if (st === 401 || st === 403) return false; // يوزر/باسورد غلط
-  return true; // رد تمام، أو الاتصال اتقطع لأن الجهاز بيعمل ريستارت
-}
-
-// فحص مخصّص لأجهزة DD-WRT / Realtek بس (بورت 80 + كشف النوع) — مركّز وسريع، مايلمسش منطق OpenWrt
-async function scanOther(ranges) {
-  const ips = ipsOf(ranges);
-  progress = { busy: true, text: 'بدوّر على أجهزة DD-WRT / Realtek', done: 0, total: ips.length };
-  const wp = await pool(ips, 160, ip => probe(ip, 80, 1200));
-  const webc = []; ips.forEach((ip, i) => { if (wp[i]) webc.push(ip); });
-  const others = [];
-  if (webc.length) {
-    progress = { busy: true, text: 'بتأكد من نوع الأجهزة', done: 0, total: webc.length };
-    const types = await pool(webc, 16, ip => detectOther(ip));
-    webc.forEach((ip, i) => { if (types[i]) others.push({ ip, host: types[i] === 'realtek' ? 'Realtek AP' : 'DD-WRT', n: 0, type: types[i], restartOnly: true, web: true }); });
-  }
-  return { onlyOther: true, scanned: ips.length, okCount: 0, web: 0, unreach: 0, failed: [], installed: 0, clients: 0, ghosts: [], dups: [], all: [], aps: others, others };
-}
-
 async function scan(ranges, fast) {
   const prev = cfg.aps.filter(ip => ranges.includes(rangeOf(ip)));
   const targets = [...new Set([...(await discover(ranges, fast)), ...prev])].sort(ipSort);
@@ -535,20 +476,6 @@ async function scan(ranges, fast) {
     for (const a of webAps) { if (a.ok) { aps.push(a); webOk++; } } // الفشل غالباً مش أكسس بتاعنا — نتعداه
     if (webOk > 0) { cfg.aps = [...new Set([...cfg.aps, ...webAps.filter(a => a.ok).map(a => a.ip)])].sort(ipSort); save(); }
   }
-  // كشف أجهزة DD-WRT / Realtek (ريستارت فقط) من اللي مش OpenWrt
-  let others = [];
-  if (cfg.other_on !== false) {
-    const okIps = new Set(aps.filter(a => a.ok).map(a => a.ip));
-    const cands = targets.filter(ip => !okIps.has(ip));
-    if (cands.length) {
-      progress = { busy: true, text: 'بدوّر على أجهزة DD-WRT / Realtek', done: 0, total: cands.length };
-      const webc = []; const wp = await pool(cands, 160, ip => probe(ip, 80, 1200)); cands.forEach((ip, i) => { if (wp[i]) webc.push(ip); });
-      if (webc.length) {
-        const types = await pool(webc, 16, ip => detectOther(ip));
-        webc.forEach((ip, i) => { if (types[i]) others.push({ ip, host: types[i] === 'realtek' ? 'Realtek AP' : 'DD-WRT', n: 0, type: types[i], restartOnly: true, web: true }); });
-      }
-    }
-  }
   const ok = aps.filter(a => a.ok);
   const an = analyze(ok);
   const all = [];
@@ -566,8 +493,7 @@ async function scan(ranges, fast) {
     failed: aps.filter(a => !a.ok).map(a => ({ ip: a.ip, err: a.err, raw: a.raw })),
     installed: ok.filter(a => a.installed).length,
     clients: an.clients, ghosts: an.ghosts, dups: an.dups, all,
-    aps: [...ok.map(a => ({ ip: a.ip, host: a.host, n: a.stations.length, installed: a.installed, running: !!a.running, gver: a.gver || 0, up: a.up, load: a.load, memA: a.memA, memT: a.memT, hapd: a.hapd, derr: a.derr, wifi: a.wifi ?? -1, web: !!a.web })), ...others],
-    others
+    aps: ok.map(a => ({ ip: a.ip, host: a.host, n: a.stations.length, installed: a.installed, running: !!a.running, gver: a.gver || 0, up: a.up, load: a.load, memA: a.memA, memT: a.memT, hapd: a.hapd, derr: a.derr, wifi: a.wifi ?? -1, web: !!a.web }))
   };
 }
 
@@ -951,8 +877,6 @@ const server = http.createServer(async (req, res) => {
           cfg.ssh_ports = [...new Set(n.ssh_ports.map(x => +x).filter(p => p > 0 && p < 65536))];
           for (const k in ipPort) delete ipPort[k];  // البورتات اتغيّرت — ننسى الكاش
         }
-        for (const k of ['dw_user', 'dw_pass', 'rt_user', 'rt_pass']) if (typeof n[k] === 'string') cfg[k] = n[k];
-        if (typeof n.other_on === 'boolean') cfg.other_on = n.other_on;
         save();
       }
       {
@@ -963,7 +887,6 @@ const server = http.createServer(async (req, res) => {
     case '/api/ap_action': {
       const ip = String(b.ip || ''), act = b.action;
       if (!reIp.test(ip)) return send(res, { error: 'IP غلط' });
-      if ((b.type === 'ddwrt' || b.type === 'realtek') && act === 'reboot') return send(res, await rebootOther(ip, b.type) ? { ok: true } : { error: 'فشل الريستارت (' + b.type + ')' }); // أجهزة DD-WRT/Realtek
       const d = Math.max(1, Math.min(120, parseInt(b.delay) || 1)); // تأخير بالثواني قبل التنفيذ
       if (act === 'reboot' && webReach.has(ip)) return send(res, await webReboot(ip) ? { ok: true } : { error: 'فشل الريستارت بالويب' });
       const cmd = act === 'wifi' || act === 'reboot' ? delayedCmd(d, act) : null;
@@ -977,7 +900,6 @@ const server = http.createServer(async (req, res) => {
     case '/api/discover': return guard(res, async () => { const f = await discover(ranges); return { found: f.length, total: cfg.aps.length }; });
     case '/api/discover_ranges': return guard(res, () => discoverRanges());
     case '/api/scan': return guard(res, () => scan(ranges, !!b.fast));
-    case '/api/scan_other': return guard(res, () => scanOther(ranges));
     case '/api/kick': return guard(res, async () => ({ results: await kick(b.items) }));
     case '/api/client_diag': return guard(res, () => clientDiag(b.q));
     case '/api/mt_fix': return guard(res, async () => ({ error: 'البرنامج مبقاش بيمسح حاجة من المايكروتك — قراية بس' }));
