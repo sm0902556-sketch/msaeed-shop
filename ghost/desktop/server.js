@@ -141,6 +141,8 @@ function pickBridges(target) {
 // bridge=true: نستخدم الجسر (أكسس جار على نفس الشبكة) عشان نوصل للأجهزة اللي مالهاش جيت‑واي.
 // بنفعّله في الأوامر بس (ريستارت/قفل/طرد/تركيب) مش في الفحص عشان الفحص يفضل سريع.
 async function sshRun(ip, cmd, stdin, timeout = 12000, bridge = false) {
+  // المايكروتك: بنتعامل معاه بالـ API (قراءة) بس — ممنوع أي SSH ليه خالص
+  if (cfg.mt_ip && String(cfg.mt_ip).trim() === ip) return { ok: false, ip, err: 'المايكروتك — مش بنعمله SSH', raw: 'skip-mt' };
   // لو الأكسس ده عارفينله جسر نجح قبل كده، نجرّبه على طول
   if (bridge) {
     const via = relayVia[ip];
@@ -255,15 +257,16 @@ async function discover(ranges, fast) {
   let mt = [];
   if (cfg.mt_on && cfg.mt_ip) { try { mt = await mtApIps(set); } catch (e) { mt = []; } }
   const prev = cfg.aps.filter(ip => set.has(rangeOf(ip)));
+  const mtip = cfg.mt_ip ? String(cfg.mt_ip).trim() : ''; // ممنوع نلمس المايكروتك
   // فحص سريع: المايكروتك + اللي اتفكر قبل كده بس (من غير لف على الرينج)
   if (fast && mt.length) {
-    const all = [...new Set([...mt, ...prev])].sort(ipSort);
+    const all = [...new Set([...mt, ...prev])].filter(ip => ip !== mtip).sort(ipSort);
     cfg.aps = cfg.aps.filter(ip => !set.has(rangeOf(ip))).concat(all).sort(ipSort);
     save();
     return all;
   }
   // الفحص الشامل: يلف على كل الرينج (لفّتين، التانية للأجهزة الأبطأ) + المايكروتك + اللي اتفكر
-  const ips = ipsOf(ranges);
+  const ips = ipsOf(ranges).filter(ip => ip !== mtip); // ممنوع نلمس المايكروتك
   const ports = sshPorts();
   progress = { busy: true, text: 'بيلف على كل الرينج', done: 0, total: ips.length };
   // عدد اتصالات كبير عشان كل رينج يخلص في دفعة واحدة تقريباً (البروب مجرد فتح اتصال، رخيص)

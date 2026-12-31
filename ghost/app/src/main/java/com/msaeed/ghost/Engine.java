@@ -314,7 +314,14 @@ public class Engine {
         try { return sshInner(r, ip, cmd, stdin, timeout, bridge); } finally { r.ms = System.currentTimeMillis() - t0; }
     }
 
+    // المايكروتك: البرنامج بيتعامل معاه بالـ API (قراءة) بس — ممنوع أي SSH ليه خالص
+    private boolean isMt(String ip) {
+        String m = cfg.optString("mt_ip", "").trim();
+        return !m.isEmpty() && m.equals(ip);
+    }
+
     private Res sshInner(Res r, String ip, String cmd, String stdin, int timeout, boolean bridge) {
+        if (isMt(ip)) { r.ok = false; r.err = "المايكروتك — مش بنعمله SSH"; r.raw = "skip-mt"; return r; }
         // جسر معروف نجح قبل كده (للأوامر بس)
         if (bridge) {
             String via = relayVia.get(ip);
@@ -521,10 +528,12 @@ public class Engine {
         if (fast && !mt.isEmpty()) {
             java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(mt);
             for (int i = 0; old != null && i < old.length(); i++) { String ip = old.optString(i); if (rs.contains(rangeOf(ip))) merged.add(ip); }
+            merged.remove(cfg.optString("mt_ip", "").trim()); // ممنوع نلمس المايكروتك
             return saveFound(ranges, new ArrayList<>(merged));
         }
         // الفحص الشامل: يلف على كل الرينج (لفّتين، التانية للأجهزة الأبطأ) + Neighbors + اللي اتفكر
         final List<String> ips = ipsOf(ranges);
+        ips.remove(cfg.optString("mt_ip", "").trim()); // ممنوع نلمس المايكروتك
         progress("بيلف على كل الرينج", ips.size());
         // لفّتين بس (مش 3) عشان الوقت — ونكتشف بورت SSH وندخل بيه في نفس الوقت
         List<Integer> ports = sshPorts();
