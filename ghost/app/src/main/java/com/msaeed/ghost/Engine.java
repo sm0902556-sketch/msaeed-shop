@@ -676,27 +676,12 @@ public class Engine {
         }
         // نقسم الأجهزة: اللي الـ SSH مفتوح فيه نفحصه بالـ SSH، واللي مقفول نبص لبورت الويب
         progress("بفرز الأجهزة (SSH / ويب)", targets.size());
-        List<String> sshTargets = probeSshAll(targets, sshPorts(), 160, 1500);
+        List<String> sshTargets = probeSshAll(targets, sshPorts(), 160, 1200);
         Set<String> sshSet = new HashSet<>(sshTargets);
-        // الأجهزة اللي مردتش بسرعة — غالباً على VPN (أبطأ) — نعيد عليها بمهلة أطول وزحمة أقل قبل ما نعتبرها مش موجودة
-        {
-            List<String> miss = new ArrayList<>();
-            for (String ip : targets) if (!sshSet.contains(ip)) miss.add(ip);
-            if (!miss.isEmpty()) {
-                progress("بحث تاني أبطأ (VPN؟)", miss.size());
-                for (String ip : probeSshAll(miss, sshPorts(), 160, 3000)) if (sshSet.add(ip)) sshTargets.add(ip);
-            }
-        }
         List<String> rest = new ArrayList<>();
         for (String ip : targets) if (!sshSet.contains(ip)) rest.add(ip);
         // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل من الفون فنتجاهله (مش فشل)
-        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 160, 1500);
-        if (!rest.isEmpty()) { // إعادة أبطأ لبورت الويب كمان (للـ VPN)
-            Set<String> webSet = new HashSet<>(webTargets);
-            List<String> wmiss = new ArrayList<>();
-            for (String ip : rest) if (!webSet.contains(ip)) wmiss.add(ip);
-            if (!wmiss.isEmpty()) for (String ip : probeAll(wmiss, webPort(), 160, 3000)) if (webSet.add(ip)) webTargets.add(ip);
-        }
+        List<String> webTargets = rest.isEmpty() ? new ArrayList<>() : probeAll(rest, webPort(), 160, 1200);
         int unreach = rest.size() - webTargets.size();
         progress("بفحص الأكسسات", sshTargets.size());
         List<Res> res = pool(sshTargets, 40, ip -> ssh(ip, SCAN_CMD, null, 12000));

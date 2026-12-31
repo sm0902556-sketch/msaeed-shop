@@ -454,25 +454,12 @@ async function scan(ranges, fast) {
   // نقسم الأجهزة: اللي الـ SSH مفتوح فيه بالـ SSH، واللي مقفول نبص لبورت الويب
   progress = { busy: true, text: 'بفرز الأجهزة (SSH / ويب)', done: 0, total: targets.length };
   const ports = sshPorts();
-  const pr = await pool(targets, 160, ip => probeSsh(ip, ports, 1500));
-  const sshTargets = [], rest0 = [];
-  targets.forEach((ip, i) => { if (pr[i]) { ipPort[ip] = pr[i]; sshTargets.push(ip); } else rest0.push(ip); });
-  // الأجهزة اللي مردتش بسرعة — غالباً على VPN (أبطأ) — نعيد عليها بمهلة أطول وزحمة أقل قبل ما نعتبرها مش موجودة
-  if (rest0.length) {
-    progress = { busy: true, text: 'بحث تاني أبطأ (VPN؟)', done: 0, total: rest0.length };
-    const pr2 = await pool(rest0, 160, ip => probeSsh(ip, ports, 3000));
-    rest0.forEach((ip, i) => { if (pr2[i]) { ipPort[ip] = pr2[i]; sshTargets.push(ip); } });
-  }
-  const sshSet = new Set(sshTargets);
-  const rest = targets.filter(ip => !sshSet.has(ip));
+  const pr = await pool(targets, 160, ip => probeSsh(ip, ports, 1200));
+  const sshTargets = [], rest = [];
+  targets.forEach((ip, i) => { if (pr[i]) { ipPort[ip] = pr[i]; sshTargets.push(ip); } else rest.push(ip); });
   // من المتبقّي: اللي بورت الويب مفتوح فيه بس نجرّب ubus؛ الباقي مش بيتوصل فنتجاهله (مش فشل)
   let webTargets = [];
-  if (rest.length) {
-    const wp = await pool(rest, 160, ip => probe(ip, webPort(), 1500)); rest.forEach((ip, i) => { if (wp[i]) webTargets.push(ip); });
-    const webSet = new Set(webTargets);
-    const wmiss = rest.filter(ip => !webSet.has(ip));
-    if (wmiss.length) { const wp2 = await pool(wmiss, 160, ip => probe(ip, webPort(), 3000)); wmiss.forEach((ip, i) => { if (wp2[i]) webTargets.push(ip); }); }
-  }
+  if (rest.length) { const wp = await pool(rest, 160, ip => probe(ip, webPort(), 1200)); rest.forEach((ip, i) => { if (wp[i]) webTargets.push(ip); }); }
   const unreach = rest.length - webTargets.length;
   progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: sshTargets.length };
   const res = await pool(sshTargets, 40, ip => sshRun(ip, SCAN_CMD, null, 12000));

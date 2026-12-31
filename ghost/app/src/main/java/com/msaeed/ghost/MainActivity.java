@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     // زوّد الرقم ده (وفي ghost/engine-version.txt) لما تغيّر في كود الجافا
-    static final int ENGINE = 68;
+    static final int ENGINE = 69;
     static final String UPD = "https://github.com/sm0902556-sketch/msaeed-shop/releases/download/ghost-latest/";
 
     private WebView web;
@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         engine = new Engine(this);
-        bindDefaultNet(); // ابدأ على المسار العادي (يشتغل مع الـ VPN لو انت بتوصل للشبكة عن طريقه)؛ الفحص بيرجع للمحلي تلقائي لو محتاج
+        // (اتلغى شغل الـ VPN — البرنامج بيستخدم مسار النظام الطبيعي من غير أي فرض)
         prefs = getSharedPreferences("upd", MODE_PRIVATE);
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -342,7 +342,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        bindDefaultNet(); // ارجع للمسار العادي عند العودة للبرنامج؛ الفحص بيختار المحلي تلقائي لو لزم
+        // (اتلغى شغل الـ VPN — مفيش فرض شبكة عند العودة للبرنامج)
         // لو البرنامج فضل في الخلفية أكتر من دقيقة، يطلب البصمة تاني
         if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 60000 && web != null)
             web.evaluateJavascript("window.bioRelock&&window.bioRelock()", null);
