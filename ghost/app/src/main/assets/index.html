@@ -579,7 +579,7 @@ async function portScanRanges(){
   $('portRes').innerHTML=h;}
 async function doScan(focus,fast){
   const ranges=picked('scanChips');if(!ranges.length)return toast('اختار رينج واحد على الأقل');
-  try{window.Android&&Android.bindLocalNet&&Android.bindLocalNet()}catch(e){} // اتأكد إننا على الشبكة المحلية مش الـ VPN قبل الفحص
+  try{window.Android&&Android.useDefaultNet&&Android.useDefaultNet()}catch(e){} // استخدم مسار الموبايل الطبيعي: محلي وانت جوه، وعبر الـ VPN وانت بعيد
   clearOutputs('scanRes');
   let j;try{j=await withProgress('scanProg',['scanBtn','probBtn','scanFastBtn','probFastBtn'],()=>api('scan',{ranges,fast:!!fast}))}catch(e){return}
   if(j.error){$('scanRes').innerHTML=`<div class="card"><div class="diag bad">${esc(j.error)}</div></div>`;return}

@@ -45,7 +45,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     // زوّد الرقم ده (وفي ghost/engine-version.txt) لما تغيّر في كود الجافا
-    static final int ENGINE = 65;
+    static final int ENGINE = 66;
     static final String UPD = "https://github.com/sm0902556-sketch/msaeed-shop/releases/download/ghost-latest/";
 
     private WebView web;
@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         engine = new Engine(this);
-        bindLocalNet(); // اربط اتصالات البرنامج بالواي فاي المحلي عشان الـ VPN ميحوّلش الوصول للأجهزة في النفق
+        bindDefaultNet(); // ابدأ على المسار العادي (يشتغل مع الـ VPN لو انت بتوصل للشبكة عن طريقه)؛ الفحص بيرجع للمحلي تلقائي لو محتاج
         prefs = getSharedPreferences("upd", MODE_PRIVATE);
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -246,7 +246,9 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void lockSet(boolean open) { Lock.set(open); }
         @JavascriptInterface public void lockLogout() { Lock.logout(); }
-        @JavascriptInterface public void bindLocalNet() { MainActivity.this.bindLocalNet(); } // الواجهة تندهها قبل الفحص عشان تتأكد إننا على الشبكة المحلية مش الـ VPN
+        @JavascriptInterface public void bindLocalNet() { MainActivity.this.bindLocalNet(); } // (قديمة) ربط بالواي فاي المحلي
+        @JavascriptInterface public void useLocalNet() { MainActivity.this.bindLocalNet(); }   // استخدم الواي فاي المحلي (تخطّي الـ VPN)
+        @JavascriptInterface public void useDefaultNet() { MainActivity.this.bindDefaultNet(); } // استخدم المسار العادي (عبر الـ VPN لو موجود)
 
         @JavascriptInterface
         public String takeBgScan() { String r = bgScan; bgScan = null; return r == null ? "" : r; }
@@ -328,10 +330,19 @@ public class MainActivity extends Activity {
         } catch (Throwable e) { }
     }
 
+    // المسار الافتراضي للنظام (بيستخدم الـ VPN لو انت بتوصل للشبكة عن طريقه)
+    void bindDefaultNet() {
+        try {
+            if (Build.VERSION.SDK_INT < 23) return;
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            if (cm != null) cm.bindProcessToNetwork(null);
+        } catch (Throwable e) { }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
-        bindLocalNet(); // أعِد الربط بالشبكة المحلية (لو اتغيّرت أو اتفتح VPN والبرنامج مفتوح)
+        bindDefaultNet(); // ارجع للمسار العادي عند العودة للبرنامج؛ الفحص بيختار المحلي تلقائي لو لزم
         // لو البرنامج فضل في الخلفية أكتر من دقيقة، يطلب البصمة تاني
         if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 60000 && web != null)
             web.evaluateJavascript("window.bioRelock&&window.bioRelock()", null);
