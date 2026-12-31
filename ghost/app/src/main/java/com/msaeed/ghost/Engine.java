@@ -684,7 +684,7 @@ public class Engine {
             for (String ip : targets) if (!sshSet.contains(ip)) miss.add(ip);
             if (!miss.isEmpty()) {
                 progress("بحث تاني أبطأ (VPN؟)", miss.size());
-                for (String ip : probeSshAll(miss, sshPorts(), 80, 6000)) if (sshSet.add(ip)) sshTargets.add(ip);
+                for (String ip : probeSshAll(miss, sshPorts(), 160, 3000)) if (sshSet.add(ip)) sshTargets.add(ip);
             }
         }
         List<String> rest = new ArrayList<>();
@@ -695,7 +695,7 @@ public class Engine {
             Set<String> webSet = new HashSet<>(webTargets);
             List<String> wmiss = new ArrayList<>();
             for (String ip : rest) if (!webSet.contains(ip)) wmiss.add(ip);
-            if (!wmiss.isEmpty()) for (String ip : probeAll(wmiss, webPort(), 80, 6000)) if (webSet.add(ip)) webTargets.add(ip);
+            if (!wmiss.isEmpty()) for (String ip : probeAll(wmiss, webPort(), 160, 3000)) if (webSet.add(ip)) webTargets.add(ip);
         }
         int unreach = rest.size() - webTargets.size();
         progress("بفحص الأكسسات", sshTargets.size());

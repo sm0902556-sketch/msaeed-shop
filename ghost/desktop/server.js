@@ -460,7 +460,7 @@ async function scan(ranges, fast) {
   // الأجهزة اللي مردتش بسرعة — غالباً على VPN (أبطأ) — نعيد عليها بمهلة أطول وزحمة أقل قبل ما نعتبرها مش موجودة
   if (rest0.length) {
     progress = { busy: true, text: 'بحث تاني أبطأ (VPN؟)', done: 0, total: rest0.length };
-    const pr2 = await pool(rest0, 80, ip => probeSsh(ip, ports, 6000));
+    const pr2 = await pool(rest0, 160, ip => probeSsh(ip, ports, 3000));
     rest0.forEach((ip, i) => { if (pr2[i]) { ipPort[ip] = pr2[i]; sshTargets.push(ip); } });
   }
   const sshSet = new Set(sshTargets);
@@ -471,7 +471,7 @@ async function scan(ranges, fast) {
     const wp = await pool(rest, 160, ip => probe(ip, webPort(), 1500)); rest.forEach((ip, i) => { if (wp[i]) webTargets.push(ip); });
     const webSet = new Set(webTargets);
     const wmiss = rest.filter(ip => !webSet.has(ip));
-    if (wmiss.length) { const wp2 = await pool(wmiss, 80, ip => probe(ip, webPort(), 6000)); wmiss.forEach((ip, i) => { if (wp2[i]) webTargets.push(ip); }); }
+    if (wmiss.length) { const wp2 = await pool(wmiss, 160, ip => probe(ip, webPort(), 3000)); wmiss.forEach((ip, i) => { if (wp2[i]) webTargets.push(ip); }); }
   }
   const unreach = rest.length - webTargets.length;
   progress = { busy: true, text: 'بفحص الأكسسات', done: 0, total: sshTargets.length };
